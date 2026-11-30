@@ -114,6 +114,48 @@
     A.server = d;
     recompute();
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(d)); } catch (e) { /* אחסון מלא – ממשיכים בלי */ }
+    setTimeout(applyOrderPresets, 0);
+  }
+
+  // סידור חד-פעמי לפי הרשימה של ארז (נובמבר 2026). רץ לבד בפעם הראשונה שמסך ניהול נטען,
+  // נרשם בהגדרות (orderPreset_<key>) ולא רץ שוב – כך סידור ידני אחר כך לא נדרס.
+  // פריט שלא ברשימה (למשל חדש) נשאר אחרי הפריטים שברשימה, באותו סדר שהיה.
+  const ORDER_PRESETS = [
+    { key: 'erez25', path: ['חלקי השקיה', 'פלספיט דרג 10', '25'], order: [
+      /^מצמד/, /^זווית דו/, /^הסתעפות(?!.*3\/4)/, /^הסתעפות.*3\/4/, /^זווית חוץ.*1\/2/, /^זווית חוץ.*3\/4/, /^זווית פנים/] },
+    { key: 'erez32', path: ['חלקי השקיה', 'פלספיט דרג 10', '32'], order: [
+      /^מצמד(?!.*מעבר)/, /^זווי?ת(?!.*פנים)/, /^הסתעפות/, /מעבר.*32.*25|32-25/, /^זווית פנים/, /^רוכב/] },
+  ];
+  function presetIds(kids, order) {
+    const used = {};
+    const out = [];
+    order.forEach(re => {
+      const k = kids.find(c => !used[c.id] && re.test(c.name));
+      if (k) { used[k.id] = true; out.push(k.id); }
+    });
+    kids.forEach(c => { if (!used[c.id]) out.push(c.id); });
+    return out;
+  }
+  const presetTried = {};
+  function applyOrderPresets() {
+    if (pendingOps.length || !A.d || !A.d.settings || !A.ix) return;
+    ORDER_PRESETS.forEach(p => {
+      if (A.d.settings['orderPreset_' + p.key] || presetTried[p.key]) return;
+      let pid = '';
+      for (const name of p.path) {
+        const f = (A.ix.children[pid] || []).find(c => c.name.trim() === name);
+        if (!f) return;
+        pid = f.id;
+      }
+      const kids = A.ix.children[pid] || [];
+      if (kids.length < 2 || kids.some(c => isTmp(c.id))) return;
+      const ids = presetIds(kids, p.order);
+      presetTried[p.key] = true;
+      optimistic('admin.items.reorder', { parentId: pid, ids, presetKey: p.key }, d => {
+        ids.forEach((id, k) => { const x = d.tables.Items.find(r => r.id === id); if (x) x.sort = (k + 1) * 10; });
+        d.settings['orderPreset_' + p.key] = 'pending';
+      });
+    });
   }
 
   // שינוי "אופטימי": apply(d) משנה את הנתונים המוצגים מיד; השרת מאשר ברקע.

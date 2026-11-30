@@ -15,6 +15,9 @@ function makeDb() {
     insert: (name, d) => { const r = Object.assign({ id: d.id || name.slice(0, 2).toUpperCase() + (++n), archived: false }, d); tbl(name).push(r); return r; },
     insertMany: (name, list) => list.map(d => this.insert(name, d)),
     update: (name, id, d) => Object.assign(tbl(name).find(r => r.id === id), d),
+    _s: {},
+    setting(k) { return this._s[k] || ''; },
+    setSetting(k, v) { this._s[k] = String(v); },
     _t: t,
   };
 }
@@ -100,6 +103,21 @@ test('נרשם ביומן השינויים', () => {
   const logs = c.Db.all('Log');
   assert.strictEqual(logs.length, n0 + 1);
   assert.ok(logs[logs.length - 1].summary.indexOf('סדר פריטים') === 0);
+});
+
+test('סידור חד-פעמי (presetKey): נרשם בהגדרות ולא רץ פעם שנייה', () => {
+  const { c, f, a, b, d } = setup();
+  c.__x.ADMIN_ACTIONS['admin.items.reorder']({ parentId: f.id, ids: [a.id, b.id, d.id], presetKey: 'erez25' }, actor);
+  assert.ok(c.Db.setting('orderPreset_erez25'));
+  const r = c.__x.ADMIN_ACTIONS['admin.items.reorder']({ parentId: f.id, ids: [d.id, b.id, a.id], presetKey: 'erez25' }, actor);
+  assert.ok(r.skipped);
+  assert.deepStrictEqual(order(c, f.id), ['מצמד 25', 'זווית 25', 'הסתעפות 25']);
+});
+
+test('סידור חד-פעמי עם רשימה שגויה – לא נרשם כבוצע', () => {
+  const { c, f, a, b } = setup();
+  assert.throws(() => c.__x.ADMIN_ACTIONS['admin.items.reorder']({ parentId: f.id, ids: [a.id, b.id], presetKey: 'erez25' }, actor));
+  assert.ok(!c.Db.setting('orderPreset_erez25'));
 });
 
 console.log(passed + ' passed');
