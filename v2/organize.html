@@ -96,8 +96,8 @@
     });
     // איחוד כפולים
     const merges = (plan.merges || []).map(m => {
-      const a = found(m.from)[0];
-      const b = found(m.into)[0];
+      const a = m.fromId ? X.byId[m.fromId] : found(m.from)[0];
+      const b = m.intoId ? X.byId[m.intoId] : found(m.into)[0];
       const st = a ? stockOf(boot.data, a.id) : {};
       return { m, a, b, st };
     });
@@ -126,6 +126,10 @@
       : x.err ? '<span class="err">' + esc(x.err) + '</span>'
       : 'העברה: <b>' + esc(x.it.name) + ' × ' + x.m.qty + '</b> מ' + esc(x.from.name) + ' (יש שם ' + x.have + ') ל' + esc(x.to.name) +
         (x.have < x.m.qty ? ' <span class="err">– לפי המערכת אין מספיק</span>' : '')) + '</div>').join('');
+    const fixes = (plan.fixes || []).map(f => fixCheck(f));
+    const fixesHtml = fixes.map(x => '<div style="padding:3px 0;border-bottom:1px solid #eee">' + (x.done ? '✓ <span class="muted">כבר נעשה:</span> ' + esc(x.f.why || '')
+      : x.err ? '<span class="err">' + esc(x.err) + '</span>'
+      : esc(x.f.why || '') + '<br><span class="muted">' + esc(x.text) + '</span>') + '</div>').join('');
     const missing = plan.items.filter(x => found(x.name).length !== 1);
     h += (plan.items.length ? '<div class="box" style="margin-bottom:12px">' + plan.folders.length + ' קטגוריות · ' + plan.items.length + ' פריטים · ' +
       (missing.length ? '<b class="err">' + missing.length + ' לא נמצאו</b>' : 'כל הפריטים נמצאו') + '</div>' : '') +
@@ -135,12 +139,20 @@
       (orders.length ? '<h2>הזמנה חדשה</h2><div class="box">' + ordersHtml + '</div>' : '') +
       (units.length ? '<h2>שינוי יחידה</h2><div class="box">' + unitsHtml + '</div>' : '') +
       (moves.length ? '<h2>העברות בין מחסנים</h2><div class="box">' + movesHtml + '</div>' : '') +
-      (plan.items.length ? '<h2>לא בתוכנית – נשארים איפה שהם (' + left.length + ')</h2><div class="box">' + (left.length ? left.map(i => esc(i.name) + ' <span class="muted">(' + esc(X.pathOf(i.id).join(' › ') || 'ראשי') + ')</span>').join('<br>') : 'אין') + '</div>' : '') +
+      (fixes.length ? '<h2>תיקוני דיווחים (' + fixes.length + ')</h2><div class="box">' + fixesHtml + '</div>' : '') +
+      (plan.items.length && plan.folders.length ? '<h2>לא בתוכנית – נשארים איפה שהם (' + left.length + ')</h2><div class="box">' + (left.length ? left.map(i => esc(i.name) + ' <span class="muted">(' + esc(X.pathOf(i.id).join(' › ') || 'ראשי') + ')</span>').join('<br>') : 'אין') + '</div>' : '') +
       (plan.removeEmptyOld ? '<div class="hint" style="margin:10px 0">תיקיות ישנות שיישארו ריקות – יוסרו (אפשר לשחזר מהארכיון). משפחות חדשות ריקות נשארות.</div>' : '') +
       '<div class="btns" style="margin-top:12px"><button class="btn p" id="go">בצע</button><button class="btn" id="other">קובץ אחר</button></div>' +
       '<div class="steps box" id="steps" style="margin-top:12px;display:none"></div>' + (msg ? '<div class="err">' + esc(msg) + '</div>' : '');
     main.innerHTML = h;
     document.getElementById('other').onclick = () => { plan = null; render(); };
+    // שורה אחת שלא מתאימה = לא מבצעים כלום (כדי שלא ייעשה חצי תיקון)
+    const blocked = fixes.some(x => x.err) || units.some(x => x.err) || moves.some(x => x.err);
+    if (blocked) {
+      const go = document.getElementById('go');
+      go.disabled = true;
+      go.insertAdjacentHTML('afterend', '<div class="err" style="margin-top:8px">יש שורה שלא מתאימה למה שבמערכת (באדום למעלה) – לא מבצעים כלום. שלחו את זה ל-Claude.</div>');
+    }
     document.getElementById('go').onclick = run;
   }
   function findLine(c) {
@@ -170,7 +182,7 @@
   }
   function unitCheck(u) {
     const t = boot.data.tables;
-    const it = itemByName(u.item);
+    const it = u.itemId ? t.Items.find(i => i.id === u.itemId && !i.archived) : itemByName(u.item);
     const unit = t.Units.find(x => !x.archived && key(x.name) === key(u.unit));
     if (!it) return { u, err: 'לא נמצא פריט: ' + u.item };
     if (!unit) return { u, err: 'לא נמצאה יחידה: ' + u.unit };
@@ -192,6 +204,48 @@
     const err = !it ? 'לא נמצא פריט: ' + m.item : !from ? 'לא נמצא מחסן: ' + m.from : !to ? 'לא נמצא מחסן: ' + m.to : !(m.qty > 0) ? 'כמות חסרה: ' + m.item : '';
     const have = it && from ? (stockOf(boot.data, it.id)['L:' + from.id] || 0) : 0;
     return { m, done, it, from, to, have, err };
+  }
+  // תיקון דיווח: reverse = ביטול תנועה קיימת לפי מספר; move = דיווח חדש (משיכה, העברה, ספירה, נהרס...).
+  // key קבוע לכל שורה → נשלח כ-clientKey, והשרת לא רושם אותו פעמיים גם אם מריצים שוב.
+  const TYPE_NAMES = { pull: 'לקיחה לפרויקט', transfer: 'העברה', count: 'ספירה', broken: 'נהרס', lost: 'אבד', found: 'נמצא' };
+  function fixCheck(f) {
+    const t = boot.data.tables;
+    const reversed = {};
+    t.Movements.forEach(x => { if (x.reversesId) reversed[x.reversesId] = true; });
+    if (f.kind === 'reverse') {
+      const mv = t.Movements.find(x => x.id === f.id);
+      if (!mv) return { f, err: 'לא נמצאה תנועה ' + f.id };
+      // קודם בודקים שזו באמת התנועה שהתכוונו אליה – גם אם כבר בוטלה
+      const mvItem = t.Items.find(i => i.id === mv.itemId) || {};
+      if (f.expect && (mv.type !== f.expect.type || Number(mv.qty) !== Number(f.expect.qty) || (f.expect.item && key(mvItem.name) !== key(f.expect.item)))) {
+        return { f, err: 'התנועה ' + f.id + ' לא כמו שציפינו – לא נוגעים בה' };
+      }
+      if (reversed[mv.id]) return { f, done: true };
+      const it = t.Items.find(i => i.id === mv.itemId) || {};
+      return { f, mv, text: 'ביטול ' + f.id + ': ' + (TYPE_NAMES[mv.type] || mv.type) + ' ' + it.name + ' × ' + mv.qty };
+    }
+    const m = f.movement || {};
+    if (t.Movements.some(x => x.clientKey === 'fix:' + f.key)) return { f, done: true };
+    const loc = n => n ? t.Locations.find(l => !l.archived && key(l.name) === key(n)) : null;
+    const it = m.itemId ? t.Items.find(i => i.id === m.itemId && !i.archived) : itemByName(m.item);
+    if (!it) return { f, err: 'לא נמצא פריט: ' + (m.item || m.itemId) };
+    if (m.item && m.itemId && key(it.name) !== key(m.item)) return { f, err: 'הפריט ' + m.itemId + ' הוא "' + it.name + '" ולא "' + m.item + '" – לא נוגעים' };
+    const from = loc(m.from), to = loc(m.to);
+    if (m.from && !from) return { f, err: 'לא נמצא מחסן: ' + m.from };
+    if (m.to && !to) return { f, err: 'לא נמצא מחסן: ' + m.to };
+    const pr = m.project ? t.Projects.find(p => !p.archived && key(p.name) === key(m.project)) : null;
+    if (m.project && !pr) return { f, err: 'לא נמצא פרויקט: ' + m.project };
+    const st = stockOf(boot.data, it.id);
+    const at = h => (h ? st['L:' + h.id] || 0 : 0);
+    let text = (TYPE_NAMES[m.type] || m.type) + ': ' + it.name;
+    if (m.type === 'count') text += ' ב' + from.name + ' – היום ' + at(from) + ' → ' + m.countedQty;
+    else text += ' × ' + m.qty + (from ? ' מ' + from.name + ' (היום ' + at(from) + ' → ' + (at(from) - m.qty) + ')' : '') +
+      (to ? ' ל' + to.name + ' (היום ' + at(to) + ' → ' + (at(to) + m.qty) + ')' : '') + (pr ? ' · ' + pr.name : m.projectNote ? ' · ' + m.projectNote : '');
+    const req = { clientKey: 'fix:' + f.key, type: m.type, itemId: it.id, from: from ? 'L:' + from.id : m.type === 'found' ? 'X' : '',
+      to: to ? 'L:' + to.id : ['pull', 'broken', 'lost'].indexOf(m.type) >= 0 ? 'X' : '', note: m.note || '' };
+    if (m.type === 'count') req.countedQty = m.countedQty; else req.qty = m.qty;
+    if (m.type === 'pull') { req.projectId = pr ? pr.id : '_other'; if (!pr) req.projectNote = m.projectNote || 'לא צוין'; }
+    return { f, it, req, text };
   }
   function holderName(h) {
     const t = boot.data.tables;
@@ -252,8 +306,8 @@
       X = await refresh();
       // 3. איחוד כפולים: המלאי של הכפול עובר לפריט הנכון (ספירה בכל מקום), השם הישן נשמר ככינוי, והכפול מוסר
       for (const mg of plan.merges || []) {
-        const a = (X.leafByName[key(mg.from)] || [])[0];
-        const b = (X.leafByName[key(mg.into)] || [])[0];
+        const a = mg.fromId ? (X.byId[mg.fromId] && !X.byId[mg.fromId].archived ? X.byId[mg.fromId] : null) : (X.leafByName[key(mg.from)] || [])[0];
+        const b = mg.intoId ? X.byId[mg.intoId] : (X.leafByName[key(mg.into)] || [])[0];
         if (!a) { say('✓ "' + mg.from + '" כבר לא קיים'); continue; }
         if (!b) { fail('לא נמצא "' + mg.into + '"'); return; }
         const sa = stockOf(boot.data, a.id);
@@ -316,8 +370,18 @@
         say('✓ הועברו ' + m.qty + ' ' + x.it.name + ' מ' + x.from.name + ' ל' + x.to.name);
         await refresh();
       }
+      // 8. תיקוני דיווחים – לפי הסדר בקובץ
+      for (const f of plan.fixes || []) {
+        const x = fixCheck(f);
+        if (x.done) { say('✓ כבר נעשה: ' + (f.why || '')); continue; }
+        if (x.err) { fail(x.err); return; }
+        if (f.kind === 'reverse') await call({ action: 'admin.movement.reverse', id: f.id });
+        else await call({ action: 'admin.movement.add', movement: x.req });
+        say('✓ ' + (f.why || x.text));
+        await refresh();
+      }
       X = await refresh();
-      // 8. תיקיות ישנות שנשארו ריקות – מוסרות (מלמטה למעלה)
+      // 9. תיקיות ישנות שנשארו ריקות – מוסרות (מלמטה למעלה)
       if (plan.removeEmptyOld) {
         let removed = 0;
         for (let round = 0; round < 10; round++) {
