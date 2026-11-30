@@ -95,6 +95,8 @@
     S.ix = ix;
   }
 
+  // מילה בחיפוש: כמו שהיא, או המילה הרשמית שלה ("טי" = הסתעפות, "מופה" = מצמד...)
+  const wordHit = (hay, w) => hay.indexOf(w) >= 0 || (!!T.SYN[w] && hay.indexOf(T.SYN[w]) >= 0);
   const item = id => S.ix.items[id];
   const isLeaf = id => !S.ix.children[id] && !(S.ix.items[id] || {}).isFolder;
   function inherited(id, f) {
@@ -241,7 +243,7 @@
       ? '<button class="link" data-a="unknown">' + esc(TX.unknownLink) + '</button>' : '';
     if (v.q && norm(v.q)) {
       const words = norm(v.q).split(' ');
-      const hits = S.ix.leaves.filter(i => words.every(w => S.ix.search[i.id].indexOf(w) >= 0)).slice(0, 40);
+      const hits = S.ix.leaves.filter(i => words.every(w => wordHit(S.ix.search[i.id], w))).slice(0, 40);
       if (!hits.length) return '<div class="empty">' + esc(fmt(TX.noResults, { q: v.q })) + '</div>' + unknownLink;
       return '<div class="list">' + hits.map(i => itemRow(i.id, { a })).join('') + '</div>' + unknownLink;
     }
@@ -280,8 +282,19 @@
   VIEWS.unknown = v => top(fmt(TX.pickTitle, { action: TX.actions[v.action || 'take'] }), true) + '<main class="body">' +
     '<div class="field"><div class="label">' + esc(unknownLabel(v.action)) + '</div>' +
     '<input id="unknownText" class="text" maxlength="200" value="' + esc(v.text || '') + '"></div>' +
+    '<div id="unkSug">' + unknownSugHtml(v.text) + '</div>' +
     '<div class="hint">' + esc(TX.unknownHint) + '</div><div id="err" class="error"></div>' +
     '<button class="send" data-a="unknownGo">' + esc(TX.continue) + '</button></main>';
+
+  // "אולי התכוונת ל..." – מוצרים קיימים שדומים למה שכתבו, כדי שלא ייווצר פריט כפול
+  function unknownSugHtml(text) {
+    if (!text || String(text).trim().length < 2) return '';
+    const list = T.similar(text, S.ix.leaves.map(i => ({ id: i.id, name: i.name, aliases: i.aliases, path: pathNames(i.id).join(' ') })));
+    if (!list.length) return '';
+    return '<div class="label">' + esc(TX.unknownMaybe) + '</div><div class="list">' +
+      list.map(i => '<button class="row" data-a="unkPick" data-id="' + i.id + '"><span class="grow"><div class="name">' + esc(displayName(i.id)) + '</div>' +
+        '<div class="sub">' + esc(i.path) + '</div></span>' + ICON.chevron + '</button>').join('') + '</div>';
+  }
 
   // כרטיס פריט
   VIEWS.card = v => {
@@ -617,8 +630,8 @@
   }
   function bkSearchHtml(q) {
     const words = norm(q).split(' ').filter(Boolean);
-    const hits = S.ix.leaves.filter(i => words.every(w => S.ix.search[i.id].indexOf(w) >= 0)).slice(0, 40);
-    return hits.length ? '<div class="list blist">' + hits.map(i => bkRow(i.id)).join('') + '</div>' : '<div class="empty">' + esc(fmt(TX.noResults, { q })) + '</div>';
+    const hits = S.ix.leaves.filter(i => words.every(w => wordHit(S.ix.search[i.id], w))).slice(0, 40);
+    return hits.length ? '<div class="list blist">' + hits.map(i => bkRow(i.id)).join('') + '</div>' : '<div class="empty">' + esc(fmt(TX.noResults, { q })) + '</div>' + unknownSugHtml(q);
   }
   // "החזרה למחסן": רק מה שרשום על העובד – כלים, מתכלה שהועבר אליו, ומה שמשך לפרויקטים
   function bkMineHtml() {
@@ -672,6 +685,7 @@
     v.what = store.get('lastWhat', 'broken');
     if (c.per === 'project') autoProject(v);
   }
+  const UNIT_PLURAL = { 'חבילה': 'חבילות', 'שקית': 'שקיות', 'קרטון': 'קרטונים', 'גליל': 'גלילים', 'זוג': 'זוגות', 'מטר': 'מטרים', 'ליטר': 'ליטרים', 'קילו': 'קילו' };
   const bkToChips = v => locChips(STOCK_TYPES).filter(c => c.h !== v.from);
   const bkIsTool = v => !!v.itemId && kindOf(v.itemId) === 'tool';
   VIEWS.bitem = v => {
@@ -682,7 +696,11 @@
     const max = myMax(v, v.projectId);
     // כמה יש במקום – רק כשלוקחים ממנו (לא אצלי, לא בספירה, לא כשהוא היעד)
     const haveAt = id && c.start === 'from' && v.from !== me() ? qtyAt(id, v.from) : null;
-    const qLabel = c.counted ? fmt(TX.countQ, { place: holderName(v.from) }) : TX.qty;
+    // יחידה שאינה "יחידה" (חבילה, שקית, גליל...) – שואלים במפורש "כמה חבילות?" כדי שלא יספרו יחידות בודדות
+    const u = id ? unitName(id) : '';
+    const plural = u && u !== 'יחידה' && buyPer(id) <= 1 ? (UNIT_PLURAL[u] || u) : '';
+    const qLabel = c.counted ? fmt(TX.countQ, { place: holderName(v.from) }) + (plural ? ' (' + plural + ')' : '')
+      : plural ? fmt(TX.qtyIn, { units: plural }) : TX.qty;
     let h = top(TX.actions[v.action], true) + '<main class="body">' +
       (id ? '<div class="path">' + esc(pathNames(id).join(' › ')) + '</div><div class="iname">' + esc(displayName(id)) + '</div>'
         : '<div class="path">' + esc(TX.docKinds.unknown) + '</div><div class="iname">' + esc(v.unknownText) + '</div>') +
@@ -860,29 +878,31 @@
     const done = open.filter(x => v.counted[x.line.id] !== undefined);
     const before = lines.filter(x => x.remaining <= 0 && match(x));
     if (!todo.length && !done.length && !before.length) return '<div class="empty">' + esc(TX.recvNone) + '</div>';
-    // כמות ברירת מחדל = מה שנשאר (נשמרת, כדי ש-+/− יתחילו ממנה)
-    const qtyOf = x => { if (v.qtys[x.line.id] === undefined) v.qtys[x.line.id] = x.remaining; return v.qtys[x.line.id]; };
-    const sub = x => esc(fmt(TX.recvOrdered, { n: num(x.line.qtyBuy) + (x.unit ? ' ' + x.unit : '') })) +
+    // הכמות מתחילה ריקה – סופרים מה שבאמת הגיע (לא מניחים שהגיע הכל).
+    // פורקים בשלבים: כל "הוסף" מוסיף לסכום, ואפשר להוסיף עוד ועוד.
+    const unitWord = x => (x.unit ? ' ' + x.unit : '');
+    const sub = x => esc(fmt(TX.recvOrdered, { n: num(x.line.qtyBuy) + unitWord(x) })) +
       (x.line.received > 0 ? ' · ' + esc(fmt(TX.recvLeft, { n: num(x.remaining) })) +
         (x.line.lastBy && x.line.lastBy !== S.data.me.id ? ' · ' + esc(fmt(TX.rcvBy, { name: (S.ix.people[x.line.lastBy] || {}).name || '' })) : '') : '');
+    const addBox = (x, again) => '<div class="recvctl"><input data-line="' + x.line.id + '" class="addq" type="number" inputmode="numeric" min="1" placeholder="' +
+      esc(again ? TX.rcvMorePh : fmt(TX.rcvQtyPh, { unit: UNIT_PLURAL[x.unit] || x.unit || TX.units })) + '" value="' + esc(v.qtys[x.line.id] || '') + '">' +
+      '<button class="recvbtn" data-a="rcvAdd" data-id="' + x.line.id + '">' + ICON.check + esc(again ? TX.rcvAddMore : TX.rcvAdd) + '</button></div>';
     let h = '';
     if (todo.length) {
       h += '<div class="label">' + esc(fmt(TX.rcvTodo, { n: todo.length })) + '</div><div class="list">' + todo.map(x =>
-        '<div class="recvrow"><div class="name">' + esc(displayName(x.line.itemId)) + '</div><div class="sub">' + sub(x) + '</div>' +
-        '<div class="recvctl"><span class="stepper"><button data-a="lineStep" data-id="' + x.line.id + '" data-d="1">+</button>' +
-        '<input data-line="' + x.line.id + '" type="number" inputmode="numeric" min="0" value="' + esc(qtyOf(x)) + '">' +
-        '<button data-a="lineStep" data-id="' + x.line.id + '" data-d="-1">−</button></span>' +
-        '<button class="recvbtn" data-a="rcvCount" data-id="' + x.line.id + '">' + ICON.check + esc(TX.rcvCounted) + '</button></div></div>').join('') + '</div>';
+        '<div class="recvrow"><div class="name">' + esc(displayName(x.line.itemId)) + '</div><div class="sub">' + sub(x) + '</div>' + addBox(x, false) + '</div>').join('') + '</div>';
     }
     if (done.length) {
       h += '<div class="label">' + esc(fmt(TX.rcvDone, { n: done.length })) + '</div><div class="list">' + done.map(x => {
         const q = Number(v.counted[x.line.id]) || 0;
         return '<div class="recvrow counted' + (q < x.remaining ? ' short' : '') + '"><div class="name">' + ICON.check + ' ' + esc(displayName(x.line.itemId)) + '</div>' +
           '<div class="sub">' + sub(x) + (q < x.remaining ? ' · <b>' + esc(fmt(TX.rcvShort, { n: num(x.remaining - q) })) + '</b>' : '') + '</div>' +
-          '<div class="recvctl"><span class="stepper"><button data-a="rcvStep" data-id="' + x.line.id + '" data-d="1">+</button>' +
+          '<div class="rcvtotal">' + esc(fmt(TX.rcvSoFar, { n: num(q) + unitWord(x) })) +
+          ' <span class="stepper small"><button data-a="rcvStep" data-id="' + x.line.id + '" data-d="1">+</button>' +
           '<input data-cline="' + x.line.id + '" type="number" inputmode="numeric" min="0" value="' + esc(v.counted[x.line.id]) + '">' +
           '<button data-a="rcvStep" data-id="' + x.line.id + '" data-d="-1">−</button></span>' +
-          '<button class="mini" data-a="rcvUncount" data-id="' + x.line.id + '">' + esc(TX.rcvUncount) + '</button></div></div>';
+          '<button class="mini" data-a="rcvUncount" data-id="' + x.line.id + '">' + esc(TX.rcvUncount) + '</button></div>' +
+          addBox(x, true) + '</div>';
       }).join('') + '</div>';
     }
     if (before.length) {
@@ -892,6 +912,13 @@
     }
     return h;
   }
+  // Enter בשדה הכמות = "הוסף"
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.target.matches || !e.target.matches('input.addq')) return;
+    e.preventDefault();
+    const b = document.querySelector('[data-a="rcvAdd"][data-id="' + e.target.dataset.line + '"]');
+    if (b) b.click();
+  });
   // חיפוש: מעדכנים רק את הרשימה – המקלדת נשארת פתוחה. כמויות נשמרות תוך כדי הקלדה.
   document.addEventListener('input', e => {
     const v = cur();
@@ -996,13 +1023,17 @@
   const H = {};
 
   // ---- קבלת סחורה (טיוטת ספירה) ----
-  H.rcvCount = el => {
+  // "הוסף": מה שהוקלד מתווסף למה שכבר נספר (פריקה בשלבים)
+  H.rcvAdd = el => {
     const v = cur();
     readInputs(v);
     const x = orderLinesOf(v.orderId, v.destId).find(y => y.line.id === el.dataset.id);
     if (!x) return;
-    v.counted[x.line.id] = v.qtys[x.line.id] !== undefined ? v.qtys[x.line.id] : x.remaining;
-    v.base[x.line.id] = x.line.received;
+    const add = parseInt(v.qtys[x.line.id], 10);
+    if (!(add > 0)) { const i = document.querySelector('input[data-line="' + x.line.id + '"]'); if (i) i.focus(); return; }
+    if (v.counted[x.line.id] === undefined) v.base[x.line.id] = x.line.received;
+    v.counted[x.line.id] = (Number(v.counted[x.line.id]) || 0) + add;
+    delete v.qtys[x.line.id];
     saveRcv(v);
     render();
   };
@@ -1042,6 +1073,10 @@
       if (q > 0) ms.push({ clientKey: uuid(), clientAt: new Date().toISOString(), type: 'receive', orderLineId: x.line.id, itemId: x.line.itemId, qty: Math.round(q * x.per), to: v.to });
     });
     if (!ms.length) { document.getElementById('err').textContent = TX.qtyMissing; return; }
+    // תעודת משלוח: לא חובה, אבל שואלים פעם אחת אם שכחו לצלם
+    if (window.ENGINE && !(v.photos || []).length) {
+      if (!(await confirmBox(TX.rcvNoPhotoQ, TX.rcvNoPhotoYes))) return;
+    }
     const over = open.filter(x => (Number(v.counted[x.line.id]) || 0) > x.remaining);
     if (over.length) {
       const txt = over.map(x => {
@@ -1259,6 +1294,16 @@
   H.used = el => bkStart('used', el.dataset.id);
   H.returnSurplus = el => bkStart('return', el.dataset.id, { projectId: el.dataset.project });
   H.unknown = () => go({ v: 'unknown', action: cur().action || (cur().v === 'bcat' && S.bk ? S.bk.action : 'take'), text: cur().q || '' });
+  // בחרו מוצר קיים מההצעות – במקום "פריט לא מוכר"
+  H.unkPick = el => {
+    if (S.bk && BK[S.bk.action]) {
+      if (cur().v !== 'unknown') return go({ v: 'bitem', itemId: el.dataset.id });
+      stack[stack.length - 1] = { v: 'bitem', itemId: el.dataset.id };
+      history.replaceState({ n: stack.length }, '');
+      return render();
+    }
+    go({ v: 'card', itemId: el.dataset.id });
+  };
   H.unknownGo = () => {
     const text = document.getElementById('unknownText').value.trim();
     if (!text) { document.getElementById('err').textContent = fmt(TX.missing, { field: unknownLabel(cur().action) }); return; }
@@ -1376,6 +1421,12 @@
       const it = item(v.itemId);
       const n = parseInt(e.target.value, 10) || 0;
       document.getElementById('qtyConv').textContent = fmt(TX.unitEquals, { n: num(n), unit: it.buyUnitName, total: num(n * buyPer(v.itemId)), stockUnit: unitName(v.itemId) });
+      return;
+    }
+    if (e.target.id === 'unknownText') {
+      cur().text = e.target.value;
+      const box = document.getElementById('unkSug');
+      if (box) box.innerHTML = unknownSugHtml(e.target.value);
       return;
     }
     if (e.target.id === 'bq') {

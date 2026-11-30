@@ -267,3 +267,9 @@ input { font: inherit; }
 #app.bb .stepper input { width: 120px; height: 64px; font-size: 30px; font-weight: 800; border-width: 2px; border-radius: 16px; }
 #app.bb .qlabel { font-size: 17px; }
 .top h1 { font-weight: 700; }
+
+/* קבלת סחורה: כמות ריקה + הוסף (מצטבר) */
+.recvctl input.addq { flex: 1; min-width: 0; height: 48px; font-size: 18px; border: 1.5px solid #d8cfc4; border-radius: 12px; padding: 0 12px; text-align: center; }
+.rcvtotal { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; font-weight: 700; }
+.stepper.small button { width: 36px; height: 36px; font-size: 18px; }
+.stepper.small input { width: 64px; height: 36px; }

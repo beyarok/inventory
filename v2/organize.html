@@ -136,6 +136,9 @@
     const edits = (plan.orderEdits || []).map(e => editCheck(e));
     const editsHtml = edits.map(x => '<div>' + (x.err ? '<span class="err">' + esc(x.err) + '</span>' : 'הזמנה ' + x.e.order + ':<br>' +
       x.rows.map(r => '• ' + esc(r.name) + ': ' + (r.same ? '✓ כבר ' + r.to : r.from + ' → <b>' + r.to + '</b>') + ' <span class="muted">(התקבלו ' + r.got + ')</span>').join('<br>')) + '</div>').join('');
+    const aliasRows = (plan.aliasAdd || []).map(a => aliasCheck(a));
+    const aliasHtml = aliasRows.map(x => '<div>' + (x.err ? '<span class="err">' + esc(x.err) + '</span>' : x.add.length
+      ? esc(x.it.name) + ' ← <b>' + esc(x.add.join(' · ')) + '</b>' : '✓ ' + esc(x.it.name) + ' – כבר יש') + '</div>').join('');
     const fixes = (plan.fixes || []).map(f => fixCheck(f));
     const fixesHtml = fixes.map(x => '<div style="padding:3px 0;border-bottom:1px solid #eee">' + (x.done ? '✓ <span class="muted">כבר נעשה:</span> ' + esc(x.f.why || '')
       : x.err ? '<span class="err">' + esc(x.err) + '</span>'
@@ -149,6 +152,7 @@
       (orders.length ? '<h2>הזמנה חדשה</h2><div class="box">' + ordersHtml + '</div>' : '') +
       (units.length ? '<h2>שינוי יחידה</h2><div class="box">' + unitsHtml + '</div>' : '') +
       (moves.length ? '<h2>העברות בין מחסנים</h2><div class="box">' + movesHtml + '</div>' : '') +
+      (aliasRows.length ? '<h2>כינויים (השמות של העובדים)</h2><div class="box">' + aliasHtml + '</div>' : '') +
       (newItems.length ? '<h2>פריטים חדשים</h2><div class="box">' + newItemsHtml + '</div>' : '') +
       (links.length ? '<h2>שיוך פריט לא מוכר</h2><div class="box">' + linksHtml + '</div>' : '') +
       (edits.length ? '<h2>תיקון כמויות בהזמנות</h2><div class="box">' + editsHtml + '</div>' : '') +
@@ -160,7 +164,7 @@
     main.innerHTML = h;
     document.getElementById('other').onclick = () => { plan = null; render(); };
     // שורה אחת שלא מתאימה = לא מבצעים כלום (כדי שלא ייעשה חצי תיקון)
-    const blocked = fixes.some(x => x.err) || units.some(x => x.err) || moves.some(x => x.err) || edits.some(x => x.err) ||
+    const blocked = aliasRows.some(x => x.err) || fixes.some(x => x.err) || units.some(x => x.err) || moves.some(x => x.err) || edits.some(x => x.err) ||
       newItems.some(x => !x.exists && !x.folder) ||
       // שיוך לפריט שעוד לא קיים – בסדר רק אם הוא ייווצר באותה הרצה
       links.some(x => x.err && !(x.err.indexOf('לא נמצא פריט') === 0 && newItems.some(n => key(n.n.name) === key(x.u.item))));
@@ -220,6 +224,15 @@
     const err = !it ? 'לא נמצא פריט: ' + m.item : !from ? 'לא נמצא מחסן: ' + m.from : !to ? 'לא נמצא מחסן: ' + m.to : !(m.qty > 0) ? 'כמות חסרה: ' + m.item : '';
     const have = it && from ? (stockOf(boot.data, it.id)['L:' + from.id] || 0) : 0;
     return { m, done, it, from, to, have, err };
+  }
+  // כינויים: רק מוסיפים מה שחסר (לא מוחקים כינוי קיים)
+  function aliasCheck(a) {
+    const it = boot.data.tables.Items.find(i => i.id === a.itemId && !i.archived);
+    if (!it) return { a, err: 'לא נמצא פריט ' + a.itemId };
+    if (a.item && key(it.name) !== key(a.item)) return { a, err: a.itemId + ' הוא "' + it.name + '" ולא "' + a.item + '"' };
+    const have = String(it.aliases || '').split(';').map(s => s.trim()).filter(Boolean);
+    const add = a.add.filter(x => have.every(h => key(h) !== key(x)) && key(x) !== key(it.name));
+    return { a, it, have, add };
   }
   // שיוך "פריט לא מוכר" לפריט (לפי מספר הדיווח, ובדיקה שהטקסט הוא מה שציפינו)
   function linkCheck(u) {
@@ -430,6 +443,17 @@
         say('✓ הועברו ' + m.qty + ' ' + x.it.name + ' מ' + x.from.name + ' ל' + x.to.name);
         await refresh();
       }
+      // 6א. כינויים
+      let aliasN = 0;
+      for (const a of plan.aliasAdd || []) {
+        const x = aliasCheck(a);
+        if (x.err) { fail(x.err); return; }
+        if (!x.add.length) continue;
+        await call({ action: 'admin.save', entity: 'Items', record: { id: x.it.id, aliases: x.have.concat(x.add).join(';') } });
+        aliasN++;
+        await refresh();
+      }
+      if ((plan.aliasAdd || []).length) say('✓ כינויים נוספו ל-' + aliasN + ' פריטים');
       // 7א. פריטים חדשים
       for (const n of plan.newItems || []) {
         if (itemByName(n.name)) { say('✓ כבר קיים: ' + n.name); continue; }

@@ -114,48 +114,6 @@
     A.server = d;
     recompute();
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(d)); } catch (e) { /* אחסון מלא – ממשיכים בלי */ }
-    setTimeout(applyOrderPresets, 0);
-  }
-
-  // סידור חד-פעמי לפי הרשימה של ארז (נובמבר 2026). רץ לבד בפעם הראשונה שמסך ניהול נטען,
-  // נרשם בהגדרות (orderPreset_<key>) ולא רץ שוב – כך סידור ידני אחר כך לא נדרס.
-  // פריט שלא ברשימה (למשל חדש) נשאר אחרי הפריטים שברשימה, באותו סדר שהיה.
-  const ORDER_PRESETS = [
-    { key: 'erez25', path: ['חלקי השקיה', 'פלספיט דרג 10', '25'], order: [
-      /^מצמד/, /^זווית דו/, /^הסתעפות(?!.*3\/4)/, /^הסתעפות.*3\/4/, /^זווית חוץ.*1\/2/, /^זווית חוץ.*3\/4/, /^זווית פנים/] },
-    { key: 'erez32', path: ['חלקי השקיה', 'פלספיט דרג 10', '32'], order: [
-      /^מצמד(?!.*מעבר)/, /^זווי?ת(?!.*פנים)/, /^הסתעפות/, /מעבר.*32.*25|32-25/, /^זווית פנים/, /^רוכב/] },
-  ];
-  function presetIds(kids, order) {
-    const used = {};
-    const out = [];
-    order.forEach(re => {
-      const k = kids.find(c => !used[c.id] && re.test(c.name));
-      if (k) { used[k.id] = true; out.push(k.id); }
-    });
-    kids.forEach(c => { if (!used[c.id]) out.push(c.id); });
-    return out;
-  }
-  const presetTried = {};
-  function applyOrderPresets() {
-    if (pendingOps.length || !A.d || !A.d.settings || !A.ix) return;
-    ORDER_PRESETS.forEach(p => {
-      if (A.d.settings['orderPreset_' + p.key] || presetTried[p.key]) return;
-      let pid = '';
-      for (const name of p.path) {
-        const f = (A.ix.children[pid] || []).find(c => c.name.trim() === name);
-        if (!f) return;
-        pid = f.id;
-      }
-      const kids = A.ix.children[pid] || [];
-      if (kids.length < 2 || kids.some(c => isTmp(c.id))) return;
-      const ids = presetIds(kids, p.order);
-      presetTried[p.key] = true;
-      optimistic('admin.items.reorder', { parentId: pid, ids, presetKey: p.key }, d => {
-        ids.forEach((id, k) => { const x = d.tables.Items.find(r => r.id === id); if (x) x.sort = (k + 1) * 10; });
-        d.settings['orderPreset_' + p.key] = 'pending';
-      });
-    });
   }
 
   // שינוי "אופטימי": apply(d) משנה את הנתונים המוצגים מיד; השרת מאשר ברקע.
@@ -378,7 +336,16 @@
     const weekAgo = now - 7 * 86400000;
     const overdraws = t.Movements.filter(m => String(m.flags).indexOf('overdraw') >= 0 && !A.ix.reversed[m.id] && Date.parse(m.at) > weekAgo);
     const noProject = t.Movements.filter(m => String(m.flags).indexOf('noProject') >= 0 && !A.ix.reversed[m.id]);
-    return { belowMin, late, missingPrice, unknown, overdraws, noProject };
+    // מלאי במינוס = משהו נרשם לא נכון (יצא יותר ממה שנרשם שנכנס). מחסנים ואנשים.
+    const negative = [];
+    Object.keys(A.d.stock || {}).forEach(itemId => {
+      const it = item(itemId);
+      if (!it || it.archived) return;
+      Object.keys(A.d.stock[itemId]).forEach(h => {
+        if (A.d.stock[itemId][h] < 0 && (h.indexOf('L:') === 0 || h.indexOf('P:') === 0)) negative.push({ itemId, h, qty: A.d.stock[itemId][h] });
+      });
+    });
+    return { belowMin, late, missingPrice, unknown, overdraws, noProject, negative };
   }
 
   // ---------- תצוגה ----------
@@ -471,10 +438,11 @@
     const h = new Date().getHours();
     const hello = fmt(h < 12 ? TA.goodMorning : h < 17 ? TA.goodNoon : TA.goodEvening, { name: A.d.me.name });
     const card = (n, label, s, cls) => '<button class="card ' + (n ? cls : '') + '" data-a="section" data-s="' + s + '"><span class="n">' + n + '</span>' + esc(label) + '</button>';
-    const any = dg.belowMin.length + dg.late.length + dg.missingPrice.length + dg.unknown.length + dg.overdraws.length + dg.noProject.length;
+    const any = dg.belowMin.length + dg.late.length + dg.missingPrice.length + dg.unknown.length + dg.overdraws.length + dg.noProject.length + dg.negative.length;
     const moves = A.d.tables.Movements.slice(-15).reverse();
     return '<h1>' + esc(hello) + '</h1>' +
       (any ? '<div class="cards">' +
+        (dg.negative.length ? '<button class="card bad" data-a="negativeList"><span class="n">' + dg.negative.length + '</span>' + esc(TA.cardNegative) + '</button>' : '') +
         card(dg.belowMin.length, TA.cardBelowMin, 'stock', 'bad') +
         card(dg.late.length, TA.cardLate, 'orders', 'warn') +
         card(dg.missingPrice.length, TA.cardMissingPrice, 'orders', 'warn') +
@@ -543,13 +511,23 @@
     return h;
   };
 
+  // פריטים קיימים שדומים לטקסט (שם, כינויים, מידות) – כדי לא ליצור כפילות
+  function similarLeaves(text) {
+    const leaves = A.d.tables.Items.filter(i => !i.archived && isLeaf(i.id))
+      .map(i => ({ id: i.id, name: i.name, aliases: i.aliases, path: pathOf(i.id).map(p => p.name).join(' › ') }));
+    return T.similar(text, leaves);
+  }
   function unknownBox(list) {
-    return '<div class="box" style="margin-bottom:14px"><b>' + esc(TA.unknownTitle) + '</b><table>' + list.map(u =>
-      '<tr><td>' + esc(fmt(TA.unknownLine, { text: u.text, person: (A.ix.people[u.byPersonId] || {}).name || '', date: when(u.at) })) +
-        docLinks(((A.ix.moves[u.movementId] || {}).clientKey && A.ix.docsByKey[A.ix.moves[u.movementId].clientKey]) || null) + '</td>' +
+    return '<div class="box" style="margin-bottom:14px"><b>' + esc(TA.unknownTitle) + '</b><table>' + list.map(u => {
+      const sug = similarLeaves(u.text);
+      return '<tr><td>' + esc(fmt(TA.unknownLine, { text: u.text, person: (A.ix.people[u.byPersonId] || {}).name || '', date: when(u.at) })) +
+        docLinks(((A.ix.moves[u.movementId] || {}).clientKey && A.ix.docsByKey[A.ix.moves[u.movementId].clientKey]) || null) +
+        (sug.length ? '<div class="small" style="margin-top:4px">' + esc(TA.unknownMaybe) + ' ' + sug.map(s =>
+          '<button class="link" data-a="unknownLinkTo" data-id="' + u.id + '" data-item="' + s.id + '">' + esc(s.name) + '</button>').join(' · ') + '</div>' : '') + '</td>' +
       '<td class="btns" style="justify-content:flex-end"><button class="btn sm" data-a="unknownCreate" data-id="' + u.id + '">' + esc(TA.unknownCreate) + '</button>' +
       '<button class="btn sm" data-a="unknownLink" data-id="' + u.id + '">' + esc(TA.unknownLink) + '</button>' +
-      '<button class="btn sm danger" data-a="unknownDelete" data-id="' + u.id + '">' + esc(TA.unknownDelete) + '</button></td></tr>').join('') + '</table></div>';
+      '<button class="btn sm danger" data-a="unknownDelete" data-id="' + u.id + '">' + esc(TA.unknownDelete) + '</button></td></tr>';
+    }).join('') + '</table></div>';
   }
 
   function treeHtml() {
@@ -1029,6 +1007,15 @@
   }
 
 
+  // שורות שזוכו / לא יגיעו – נשארות גלויות בהזמנה (עם הסיבה), כדי שיהיה ברור מה קרה
+  function cutLinesHtml(o) {
+    const cut = A.d.tables.OrderLines.filter(l => l.orderId === o.id && Number(l.cutQty) > 0);
+    if (!cut.length) return '';
+    return '<div class="box" style="margin-top:10px"><b>' + esc(TA.cutTitle) + '</b><table>' + cut.map(l =>
+      '<tr><td>' + esc(displayName(l.itemId)) + '</td><td><b>' + num(l.cutQty) + '</b> ' + esc(unitLabel(l.itemId)) + '</td><td><span class="tag">' +
+      esc(l.cutKind === 'credit' ? TA.cutCredit : TA.cutNoArrive) + '</span></td><td class="small muted">' + esc(l.cutNote || '') + '</td></tr>').join('') + '</table></div>';
+  }
+
   function orderView(o) {
     if (o.status === 'draft') return draftView(o);
     if (A.amend[o.id] && (o.status === 'sent' || o.status === 'partial')) return draftView(o);
@@ -1074,8 +1061,10 @@
           (anyDisc ? '<td>' + money(l.listPrice !== null && l.listPrice !== '' ? l.listPrice : l.unitPriceBuy) + '</td><td>' + (l.discount ? l.discount + '%' : '') + '</td>' : '') +
           '<td>' + (draft ? '<input class="in" type="number" min="0" step="0.01" style="max-width:110px" data-lp value="' + esc(l.unitPriceBuy) + '">' : money(l.unitPriceBuy)) + '</td>' +
           '<td>' + money(l.unitPriceBuy === null ? null : l.unitPriceBuy * l.qtyBuy) + '</td>' + (draft ? '<td><button class="btn sm danger" data-a="lineRemove">✕</button></td>' : '') +
-          (openO ? '<td>' + (full ? '' : '<input class="in" type="date" data-exp="' + l.id + '" value="' + esc(l.expectedAt || '') + '" style="width:140px">') + '</td>' : '') + '</tr>';
+          (openO ? '<td>' + (full ? '' : '<input class="in" type="date" data-exp="' + l.id + '" value="' + esc(l.expectedAt || '') + '" style="width:140px">' +
+            '<div><button class="link small" data-a="lineCut" data-id="' + l.id + '">' + esc(TA.lineCut) + '</button></div>') + '</td>' : '') + '</tr>';
       }).join('') + '</table></div>' +
+      cutLinesHtml(o) +
       '<div class="btns" style="justify-content:space-between;margin:10px 0">' + (draft ? '<button class="btn" data-a="lineAdd">' + ICON.plus + esc(TA.addLine) + '</button>' : '<span></span>') +
       '<b>' + esc(fmt(TA.totals, { before: money(t.before), after: money(t.after) })) + '</b></div>';
     h += '<div class="btns">' +
@@ -1457,10 +1446,9 @@
       '</table><div class="btns" style="margin-top:10px"><button class="btn" data-a="addAdmin">' + ICON.plus + esc(TA.sAddAdmin) + '</button></div></div>' +
       '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sBackup) + '</h2><div class="hint" style="margin-bottom:8px">' + esc(TA.sBackupHint) + '</div>' +
       '<div class="btns"><button class="btn" data-a="backupNow">' + esc(TA.backupNow) + '</button>' +
-      '<button class="btn" data-a="exportData">' + esc(TA.exportData) + '</button></div><div class="hint" style="margin-top:6px">' + esc(TA.exportDataHint) + '</div></div>' +
+      '</div></div>' +
       '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.listTabs.Units) + '</h2><div class="btns" style="margin-bottom:8px">' + listButtons('Units') + '</div>' + listTable('Units') + '</div>' +
-      (window.ENGINE ? '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sNotify) + '</h2><div class="hint" style="margin-bottom:8px">' + esc(TA.sNotifyHint) + '</div>' +
-        '<button class="btn" data-a="testNotify">' + esc(TA.testNotify) + '</button></div>' : '');
+      '';
   };
 
   // ---------- עזרה ----------
@@ -1607,7 +1595,7 @@
 
   function confirmBox(text, yes, danger) {
     return new Promise(resolve => {
-      const bg = modal('<p style="margin:0">' + esc(text) + '</p><div class="foot"><button class="btn ' + (danger ? 'danger' : 'p') + '" data-r="1">' + esc(yes) +
+      const bg = modal('<p style="margin:0;white-space:pre-line">' + esc(text) + '</p><div class="foot"><button class="btn ' + (danger ? 'danger' : 'p') + '" data-r="1">' + esc(yes) +
         '</button><button class="btn" data-r="0">' + esc(TA.cancel) + '</button></div>');
       bg.addEventListener('click', e => {
         const b = e.target.closest('[data-r]');
@@ -2371,13 +2359,21 @@
   };
   H.newNode = async el => {
     const r = await createBox(el.dataset.folder ? TA.newFolder : TA.newItem, currentFolder());
+    if (r && !el.dataset.folder && !(await okIfNoSimilar(r.name))) return;
     if (r) createNode(r.parentId, r.name, !!el.dataset.folder);
   };
   H.addChild = async () => {
     if (waitTmp(A.sel)) return;
     const r = await createBox(TA.newItem, A.sel);
+    if (r && !(await okIfNoSimilar(r.name))) return;
     if (r) createNode(r.parentId, r.name);
   };
+  // פריט חדש שדומה לקיים (אותן מידות ואותו סוג) – שואלים לפני שיוצרים כפילות
+  async function okIfNoSimilar(name) {
+    const sug = similarLeaves(name);
+    if (!sug.length) return true;
+    return confirmBox(fmt(TA.similarExists, { names: sug.map(s => '• ' + s.name).join('\n') }), TA.createAnyway);
+  }
   H.quickAdd = el => quickAddBox(currentFolder(), !!el.dataset.paste);
   H.saveItem = () => {
     if (waitTmp(A.sel)) return;
@@ -2487,10 +2483,21 @@
     if (!(await confirmBox(fmt(TA.unknownDeleteConfirm, { text: u.text, person: (A.ix.people[u.byPersonId] || {}).name || '' }), TA.unknownDelete, true))) return;
     reverseMove(u.movementId);
   };
+  // שיוך ישיר להצעה ("אולי זה...")
+  H.unknownLinkTo = async el => {
+    const u = A.d.tables.UnknownItems.find(x => x.id === el.dataset.id);
+    const it = item(el.dataset.item);
+    if (!u || !it) return;
+    if (!(await confirmBox(fmt(TA.unknownLinkQ, { text: u.text, item: it.name }), TA.unknownLink))) return;
+    linkUnknown(u.id, it.id);
+  };
   H.unknownLink = async el => {
     const id = el.dataset.id;
     const itemId = await pickBox(TA.unknownPick, true);
     if (!itemId) return;
+    linkUnknown(id, itemId);
+  };
+  function linkUnknown(id, itemId) {
     optimistic('admin.unknown.resolve', { id, itemId }, d => {
       const u = d.tables.UnknownItems.find(x => x.id === id);
       u.status = 'linked';
@@ -2498,9 +2505,12 @@
       const m = d.tables.Movements.find(x => x.id === u.movementId);
       if (m) m.itemId = itemId;
     });
-  };
+  }
   H.unknownCreate = async el => {
     const u = A.d.tables.UnknownItems.find(x => x.id === el.dataset.id);
+    // קודם בודקים שאין כבר פריט כזה בשם אחר
+    const sug = similarLeaves(u.text);
+    if (sug.length && !(await confirmBox(fmt(TA.similarExists, { names: sug.map(s => '• ' + s.name).join('\n') }), TA.createAnyway))) return;
     const folder = await pickBox(TA.chooseFolder, false);
     if (folder === null) return;
     const name = await promptBox(TA.newItem, u.text);
@@ -3025,6 +3035,52 @@
   }
 
   // דיווחים עם "פרויקט אחר" – המנהל משייך לפרויקט
+  // "זוכה / לא יגיע": השורה מצטמצמת למה שהתקבל, והסיבה נשמרת
+  H.lineCut = el => {
+    const l = A.d.tables.OrderLines.find(x => x.id === el.dataset.id);
+    if (!l) return;
+    const per = l.buyUnitQty || 1;
+    const left = Math.round((l.qtyBuy - (A.d.receivedByLine[l.id] || 0) / per) * 100) / 100;
+    const bg = modal('<h3>' + esc(displayName(l.itemId)) + '</h3><p>' + esc(fmt(TA.lineCutQ, { n: num(left) })) + '</p>' +
+      '<div class="btns" style="margin:8px 0"><label><input type="radio" name="ck" value="credit" checked> ' + esc(TA.cutCredit) + '</label>' +
+      '<label><input type="radio" name="ck" value="noarrive"> ' + esc(TA.cutNoArrive) + '</label></div>' +
+      '<input class="in" id="cutNote" placeholder="' + esc(TA.cutNotePh) + '" style="width:100%">' +
+      '<div class="foot"><button class="btn p" data-r="ok">' + esc(TA.save) + '</button><button class="btn" data-close="1">' + esc(TA.cancel) + '</button></div>', true);
+    bg.addEventListener('click', ev => {
+      if (ev.target.closest('[data-close]')) return closeModal();
+      if (!ev.target.closest('[data-r="ok"]')) return;
+      const kind = (bg.querySelector('input[name="ck"]:checked') || {}).value || 'credit';
+      const note = bg.querySelector('#cutNote').value.trim();
+      closeModal();
+      mutate('admin.order.lineCancel', { lineId: l.id, kind, note }, TA.saved);
+    });
+  };
+  // מלאי במינוס: מה, איפה, ומה הדיווח האחרון שהוציא משם – ו"ספרתי" שמתקן במקום
+  H.negativeList = () => {
+    const list = digest().negative;
+    const holder = h => (h.indexOf('L:') === 0 ? (A.ix.locs[h.slice(2)] || {}).name : (A.ix.people[h.slice(2)] || {}).name) || h;
+    const lastOut = (itemId, h) => A.d.tables.Movements.filter(m => m.itemId === itemId && m.from === h && !A.ix.reversed[m.id]).slice(-1)[0];
+    const bg = modal('<h3>' + esc(TA.cardNegative) + '</h3><div class="hint">' + esc(TA.negativeHint) + '</div><div style="overflow:auto"><table>' +
+      list.map((x, i) => {
+        const m = lastOut(x.itemId, x.h);
+        return '<tr><td><b>' + esc(displayName(x.itemId)) + '</b><div class="small muted">' + esc(holder(x.h)) + '</div></td>' +
+          '<td style="color:#B3261E;font-weight:700;white-space:nowrap">' + esc(num(x.qty)) + '</td>' +
+          '<td class="small muted">' + (m ? esc(fmt(TA.negativeLast, { what: TA.moveTypes ? (TA.moveTypes[m.type] || m.type) : m.type, qty: num(m.qty), who: (A.ix.people[m.byPersonId] || {}).name || '', date: when(m.at) })) : '') + '</td>' +
+          '<td><button class="btn sm" data-neg="' + i + '">' + esc(TA.negativeCount) + '</button></td></tr>';
+      }).join('') + '</table></div><div class="foot"><button class="btn" data-close="1">' + esc(TA.close || TA.cancel) + '</button></div>', true);
+    bg.addEventListener('click', async ev => {
+      if (ev.target.closest('[data-close]')) return closeModal();
+      const b = ev.target.closest('[data-neg]');
+      if (!b) return;
+      const x = list[Number(b.dataset.neg)];
+      closeModal();
+      const v = await promptBox(fmt(TA.negativeCountQ, { item: displayName(x.itemId), place: holder(x.h) }), '0');
+      if (v === null || v === undefined || v === '') return;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0) return toast(TA.badQty || TA.error, true);
+      mutate('admin.movement.add', { movement: { type: 'count', itemId: x.itemId, from: x.h, countedQty: n, note: TA.negativeNote } }, TA.saved);
+    });
+  };
   H.noProjectList = () => {
     const list = digest().noProject;
     const projects = A.d.tables.Projects.filter(p => !p.archived).sort((a, b) => (a.status !== 'open') - (b.status !== 'open'));

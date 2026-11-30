@@ -133,10 +133,19 @@ window.T = {
     receivedOk: 'נרשמה קבלה · הזמנה {number}',
     recvProgress: '{done} / {total} התקבלו',
     rcvProgress: 'נספרו {n} מתוך {total}',
-    rcvDraftHint: 'טיוטה: מסמנים מה נספר, מתקנים כמה שצריך – ורק "שלח קבלה" מכניס למלאי. אפשר לצאת ולחזור, הטיוטה נשמרת בטלפון.',
+    rcvDraftHint: 'כותבים כמה הגיע מכל מוצר ולוחצים "הוסף". פורקים בשלבים? ממשיכים להוסיף – זה מצטבר. רק "שלח קבלה" מכניס למלאי; אפשר לצאת ולחזור, זה נשמר בטלפון.',
     rcvTodo: 'עוד לא נספרו ({n})',
     rcvDone: 'נספרו ({n})',
     rcvBefore: 'התקבלו כבר ({n})',
+    qtyIn: 'כמה {units}?',
+    unknownMaybe: 'אולי זה אחד מאלה? (לחיצה בוחרת אותו)',
+    rcvAdd: 'הוסף',
+    rcvAddMore: 'הוסף עוד',
+    rcvQtyPh: 'כמה הגיע ({unit})',
+    rcvMorePh: 'הגיע עוד?',
+    rcvSoFar: 'נספרו עד עכשיו: {n}',
+    rcvNoPhotoQ: 'לא צילמת את תעודת המשלוח. כדאי לצלם – כך אפשר לבדוק אחר כך מה הגיע. לשלוח בלי צילום?',
+    rcvNoPhotoYes: 'לשלוח בלי צילום',
     rcvCounted: 'נספר',
     rcvUncount: 'הסר',
     rcvShort: 'חסרים {n}',
@@ -295,6 +304,23 @@ window.T = {
     unknownLine: '"{text}" · {person} · {date}',
     unknownCreate: 'צור פריט חדש',
     unknownLink: 'חבר לפריט קיים',
+    lineCut: 'זוכה / לא יגיע',
+    lineCutQ: 'עוד לא הגיעו {n}. מה קרה איתם?',
+    cutCredit: 'הספק זיכה',
+    cutNoArrive: 'לא יגיע',
+    cutNotePh: 'הערה (למשל: סוכם עם אהרון)',
+    cutTitle: 'זוכה / לא יגיע',
+    cardNegative: 'במינוס',
+    negativeHint: 'יצא מכאן יותר ממה שנרשם שנכנס – כנראה דיווח שנרשם לא נכון, או סחורה שהגיעה ולא נרשמה. הכי פשוט: לספור במקום ולרשום כמה יש באמת.',
+    negativeLast: 'אחרון שיצא: {what} {qty} · {who} · {date}',
+    negativeCount: 'ספרתי',
+    negativeCountQ: 'כמה יש באמת – {item} ב{place}?',
+    negativeNote: 'ספירה – תיקון מינוס',
+    badQty: 'צריך מספר שלם, 0 ומעלה',
+    unknownMaybe: 'אולי זה:',
+    unknownLinkQ: 'לשייך את "{text}" ל"{item}"?',
+    similarExists: 'יש כבר פריטים דומים:\n{names}\n\nבטוח שזה פריט חדש ולא אחד מאלה?',
+    createAnyway: 'כן, פריט חדש',
     unknownPick: 'לאיזה פריט זה?',
     unknownDelete: 'מחק דיווח',
     unknownDeleteConfirm: 'למחוק את הדיווח "{text}" של {person}? הדיווח יבוטל ולא ייכנס למלאי.',
@@ -619,4 +645,27 @@ window.T = {
     error: 'לא הצלחתי לשמור. נסה שוב בעוד רגע.',
     conflict: 'מישהו אחר שינה את זה בינתיים. רענן ונסה שוב.',
   },
+};
+
+// ---------- דמיון שמות (משותף לשטח ולמנהל) ----------
+// השפה של העובדים: "טי" = הסתעפות, "מופה"/"מחבר" = מצמד, "סוף קו" = אביזר קצה, "מפחת"/"מעבר" = מצמד מעבר...
+window.T.SYN = { 'טי': 'הסתעפות', 'מסעף': 'הסתעפות', 'מופה': 'מצמד', 'מחבר': 'מצמד', 'מפחת': 'מעבר', 'סוף': 'קצה', 'פקק': 'קצה',
+  'מייצבי': 'מהדק', 'מהדקי': 'מהדק', 'מהדקים': 'מהדק', 'מתזים': 'מתז', 'ממטרות': 'ממטיר', 'ממטרה': 'ממטיר', 'רוכבים': 'רוכב' };
+window.T.normName = s => String(s || '').toLowerCase().replace(/["'״׳`]/g, '').replace(/וו/g, 'ו').replace(/[×x*\\-]/g, ' ').replace(/\s+/g, ' ').trim();
+// items: [{id, name, aliases, path}] → עד 4 הכי דומים (ציון 0..1)
+window.T.similar = (text, items, limit) => {
+  const nn = window.T.normName;
+  const nums = s => { const out = {}; (nn(s).match(/\d+(?:\/\d+)?/g) || []).forEach(n => { out[n] = true; }); return Object.keys(out); };
+  const words = nn(text).split(' ').filter(w => w.length > 1 && !/\d/.test(w));
+  const tn = nums(text);
+  if (!tn.length && !words.length) return [];
+  return items.map(it => {
+    const hay = nn([it.name, it.aliases, it.path].join(' '));
+    const inums = nums(it.name + ' ' + (it.aliases || ''));
+    const hitN = tn.filter(n => inums.indexOf(n) >= 0).length;
+    const numScore = tn.length ? hitN / Math.max(tn.length, inums.length || 1) : 0;
+    const wordScore = words.length ? words.filter(w => hay.indexOf(w) >= 0 || (window.T.SYN[w] && hay.indexOf(window.T.SYN[w]) >= 0)).length / words.length : 0;
+    const score = tn.length && words.length ? 0.6 * numScore + 0.4 * wordScore : tn.length ? numScore : wordScore;
+    return { it, score: tn.length && !hitN ? 0 : score };
+  }).filter(x => x.score >= 0.5).sort((a, b) => b.score - a.score).slice(0, limit || 4).map(x => x.it);
 };

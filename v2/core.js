@@ -33,7 +33,7 @@ const SCHEMA = {
     'createdBy', 'createdAt', 'sentAt', 'closedAt', 'note', 'extraDiscount:n', 'destIds', 'supplierNote'],  // note = פנימית; supplierNote = מודפסת במסמך לספק  // destIds – כמה מחסנים (מופרדים בפסיק); destId = הראשון
   // unitPriceBuy = נטו (מחירון פחות הנחה). listPrice/discount – מה שסגרו בהזמנה הזו. saveToList – לעדכן את מחירון הספק בשליחה
   // expectedAt – מתי הספק אמר שהיתרה תגיע (YYYY-MM-DD). לפיו נקבע איחור; בלעדיו – ימים מהשליחה
-  OrderLines: ['id', 'orderId', 'itemId', 'qtyBuy:n', 'buyUnitQty:n', 'unitPriceBuy:n', 'listPrice:n', 'discount:n', 'saveToList:b', 'expectedAt', 'destId'],  // destId – לאיזה מחסן השורה (ריק = היעד של ההזמנה)
+  OrderLines: ['id', 'orderId', 'itemId', 'qtyBuy:n', 'buyUnitQty:n', 'unitPriceBuy:n', 'listPrice:n', 'discount:n', 'saveToList:b', 'expectedAt', 'destId', 'cutQty:n', 'cutKind', 'cutNote'],  // destId – לאיזה מחסן השורה (ריק = היעד של ההזמנה)
   Prices: ['id', 'itemId', 'supplierId', 'at', 'unitPrice:n', 'source', 'refId', 'listPrice:n', 'discount:n', 'qty:n'],
   Settings: ['key', 'value'],
   Log: ['at', 'byPersonId', 'action', 'entity', 'entityId', 'summary', 'before', 'after'],
@@ -985,7 +985,9 @@ function setLinesExpected_(lineIds, date, actor) {
 
 // "בטל מה שלא הגיע": השורה מצטמצמת למה שכבר התקבל (0 = יורדת מההזמנה).
 // הסכום של ההזמנה, "בדרך", יתרה לאספקה וקבלה בטלפון – מתעדכנים לבד. הזמנה שלא נשאר בה כלום ולא הגיע ממנה כלום – בוטלה.
-function cancelLineRest_(lineId, actor) {
+// מה שלא הגיע בשורה: "זוכה" (הספק זיכה) או "לא יגיע". השורה מצטמצמת למה שהתקבל,
+// והכמות שירדה נשמרת על השורה (cutQty) עם הסיבה – כדי שיופיע בהזמנה ובטבלת החוסרים, ולא ייעלם.
+function cancelLineRest_(lineId, actor, kind, note) {
   const l = Db.byId('OrderLines', lineId);
   const order = l && Db.byId('Orders', l.orderId);
   if (!order) userError_(MSG.missing + 'שורה');
@@ -994,9 +996,12 @@ function cancelLineRest_(lineId, actor) {
   const got = Math.round(((Model.receivedByLine()[l.id] || 0) / per) * 100) / 100;
   if (got >= l.qtyBuy) userError_('כל מה שהוזמן בשורה הזו כבר הגיע');
   const before = l.qtyBuy;
-  Db.update('OrderLines', l.id, { qtyBuy: got });
+  const k = kind === 'credit' ? 'credit' : 'noarrive';
+  const cut = Math.round((before - got) * 100) / 100;
+  Db.update('OrderLines', l.id, { qtyBuy: got, cutQty: (Number(l.cutQty) || 0) + cut, cutKind: k, cutNote: String(note || '').slice(0, 200) });
   const it = Model.item(l.itemId) || {};
-  log_(actor, 'lineCancel', 'Orders', order.id, 'הזמנה ' + order.number + ' · ' + it.name + ': בוטלו ' + (before - got) + ' (נשאר ' + got + ')', { qtyBuy: before }, { qtyBuy: got });
+  log_(actor, 'lineCancel', 'Orders', order.id, 'הזמנה ' + order.number + ' · ' + it.name + ': ' + (k === 'credit' ? 'זוכו ' : 'לא יגיעו ') + cut +
+    (note ? ' (' + String(note).slice(0, 80) + ')' : '') + ' – התקבלו ' + got, { qtyBuy: before }, { qtyBuy: got });
   if (!orderLines_(order.id).length) Db.update('Orders', order.id, { status: 'canceled', closedAt: now_() });
   else refreshOrderStatus_(order.id);
   return Db.byId('Orders', order.id);
@@ -1488,7 +1493,7 @@ const ADMIN_ACTIONS = {
   'admin.order.pdf': (req) => orderPdf_(req.id),
   'admin.order.doc': (req) => orderStatusDoc_(req.id, req.kind),
   'admin.order.expected': (req, me) => setLinesExpected_(req.lineIds || [], req.date, me),
-  'admin.order.lineCancel': (req, me) => cancelLineRest_(req.lineId, me),
+  'admin.order.lineCancel': (req, me) => cancelLineRest_(req.lineId, me, req.kind, req.note),
   'admin.project.status': (req, me) => strip_(setProjectStatus_(req.id, req.status, me)),
   'admin.project.closeCheck': (req) => projectCloseCheck_(req.id),
   'admin.container.assign': (req, me) => assignContainer_(req.containerId, req.projectId, req.assign !== false, me),
@@ -1655,8 +1660,19 @@ function buildDigest_() {
     return containers.length ? { name: p.name, containers: containers.map(c => Model.holderName('L:' + c.containerId)) } : null;
   }).filter(Boolean);
 
-  const count = belowMin.length + late.length + (missingPrice ? 1 : 0) + (unknown ? 1 : 0) + overdraws.length + closedWithStuff.length;
-  return { count, belowMin, late, missingPrice, unknown, overdraws, closedWithStuff };
+  // מלאי במינוס (במחסן או אצל אדם) – כל יום עד שמתקנים, כתזכורת
+  const negative = [];
+  const bal = Model.balances();
+  Object.keys(bal).forEach(itemId => {
+    const it = Model.item(itemId);
+    if (!it || it.archived) return;
+    Object.keys(bal[itemId]).forEach(h => {
+      if (bal[itemId][h] < 0 && (h.indexOf('L:') === 0 || h.indexOf('P:') === 0)) negative.push({ item: it.name, place: Model.holderName(h), qty: bal[itemId][h], unit: unitName(itemId) });
+    });
+  });
+
+  const count = belowMin.length + late.length + (missingPrice ? 1 : 0) + (unknown ? 1 : 0) + overdraws.length + closedWithStuff.length + negative.length;
+  return { count, belowMin, late, missingPrice, unknown, overdraws, closedWithStuff, negative };
 }
 
 // מתי נשלח הסיכום האחרון. בגרסה החדשה הנתונים ב-Firebase (לקריאה בלבד) – לכן שומרים את זה בהגדרות הסקריפט.
@@ -1687,6 +1703,7 @@ function sendDigest() {
 
   const html = '<div dir="rtl" style="font-family:Arial,sans-serif;color:#2b2118;font-size:14px">' +
     '<p>בוקר טוב, זה מה שמחכה לטיפול היום:</p>' +
+    sec('מלאי במינוס – כנראה משהו נרשם לא נכון (לספור במקום ולתקן)', (d.negative || []).map(x => esc(x.item) + ' ב' + esc(x.place) + ': ' + x.qty + ' ' + esc(x.unit))) +
     sec('מתחת למינימום', d.belowMin.map(x => esc(x.name) + ': ' + x.qty + ' מתוך מינימום ' + x.min + ' ' + esc(x.unit))) +
     sec('הזמנות באיחור', d.late.map(x => 'הזמנה ' + x.number + ' מ' + esc(x.supplier) + ' – ' + x.days + ' ימים באיחור')) +
     sec('חסר מחיר', d.missingPrice ? [d.missingPrice + ' קניות בחנות בלי מחיר'] : []) +
