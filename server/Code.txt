@@ -2224,6 +2224,7 @@ function onOpen() {
     .addItem('התקנה ראשונית / עדכון מבנה', 'setup')
     .addItem('הגדרת כתובות וכניסה עם גוגל', 'configure')
     .addItem('חיבור לגרסה החדשה (Firebase)', 'connectFirebase')
+    .addItem('חיבור ל-Claude (קריאה בלבד)', 'connectClaude')
     .addSeparator()
     .addItem('שלח סיכום יומי עכשיו', 'sendDigest')
     .addItem('גבה עכשיו', 'backupFromMenu')
@@ -2313,6 +2314,59 @@ function backupFromMenu() {
   requireOwner_();
   const r = backupNow_();
   SpreadsheetApp.getUi().alert('נשמרו בתיקייה "' + CONFIG.BACKUP_FOLDER + '":\n' + r.name + ' (לשחזור)\n' + r.readable + ' (לקריאה)');
+}
+
+// ---------- חיבור ל-Claude (קריאה בלבד) ----------
+// כל שעה נשמר בדרייב של בעל הסקריפט קובץ נתונים מעודכן (כמו "הורד קובץ נתונים" במסך הניהול, בלי קישורים אישיים).
+// Claude קורא אותו דרך החיבור לדרייב. שום דבר לא נכתב למערכת מכאן.
+const CLAUDE_FOLDER = 'נתונים ל-Claude';
+const CLAUDE_FILE = 'נתוני מלאי - עדכני.json';
+
+function connectClaude() {
+  requireOwner_();
+  // הקובץ משותף (צפייה בלבד) עם חשבון הגוגל שמחובר ל-Claude – אם הסקריפט רץ בחשבון אחר. המייל לא נשמר בקוד.
+  const ui = SpreadsheetApp.getUi();
+  const props = PropertiesService.getScriptProperties();
+  const cur = props.getProperty('CLAUDE_READER') || '';
+  const r = ui.prompt('חיבור ל-Claude', 'כתובת הגוגל שמחוברת ל-Claude (הקובץ ישותף איתה לצפייה בלבד).' +
+    (cur ? '\nהיום: ' + cur + ' – השאר ריק כדי לא לשנות.' : '\nאם זה החשבון הזה עצמו – השאר ריק.'), ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const email = r.getResponseText().trim();
+  if (email) props.setProperty('CLAUDE_READER', email);
+  ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'claudeSnapshot') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('claudeSnapshot').timeBased().everyHours(1).create();
+  try {
+    const r = claudeSnapshot();
+    SpreadsheetApp.getUi().alert('מחובר.\nהקובץ "' + CLAUDE_FILE + '" נשמר בתיקייה "' + CLAUDE_FOLDER + '" בדרייב שלך, ויתעדכן לבד כל שעה.\n' +
+      r.items + ' פריטים, ' + r.movements + ' תנועות.');
+  } catch (e) {
+    SpreadsheetApp.getUi().alert('החיבור נרשם, אבל השמירה הראשונה לא הצליחה:\n' + (e.message || e));
+  }
+}
+
+function claudeSnapshot() {
+  if (!fbActive_()) throw new Error('הסקריפט עוד לא מחובר לגרסה החדשה');
+  Db.reset();
+  fbLoad_();
+  const tables = {};
+  Object.keys(SCHEMA).forEach(t => {
+    let rows = Db.all(t, { includeArchived: true }).map(r => { const o = strip_(r); delete o.token; return o; });
+    if (t === 'Log') rows = rows.slice(-2000);
+    tables[t] = rows;
+  });
+  const body = JSON.stringify({ exportedAt: new Date().toISOString(), source: 'auto', tables });
+  const folders = DriveApp.getFoldersByName(CLAUDE_FOLDER);
+  const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(CLAUDE_FOLDER);
+  const reader = PropertiesService.getScriptProperties().getProperty('CLAUDE_READER');
+  if (reader && Session.getEffectiveUser().getEmail().toLowerCase() !== reader.toLowerCase()) {
+    try {
+      if (!folder.getViewers().concat(folder.getEditors()).some(u => u.getEmail().toLowerCase() === reader.toLowerCase())) folder.addViewer(reader);
+    } catch (e) { /* כבר משותף, או כתובת לא תקינה – הקובץ עדיין נשמר */ }
+  }
+  const files = folder.getFilesByName(CLAUDE_FILE);
+  if (files.hasNext()) files.next().setContent(body);
+  else folder.createFile(CLAUDE_FILE, body, MimeType.PLAIN_TEXT);
+  return { items: (tables.Items || []).length, movements: (tables.Movements || []).length };
 }
 
 // מחבר את מייל הסיכום והגיבוי לגרסה החדשה: מעכשיו הם קוראים את הנתונים מ-Firebase.
