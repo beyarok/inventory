@@ -1320,6 +1320,16 @@ function resolveUnknown_(id, itemId, actor) {
   return Db.byId('UnknownItems', id);
 }
 
+// תיקון הערה בדיווח (בלי לגעת בכמויות). ביומן נרשם רק שהיה תיקון – לא הטקסט הישן.
+function setMovementNote_(id, note, actor) {
+  const m = Db.byId('Movements', id);
+  if (!m) userError_(MSG.missing + 'דיווח');
+  Db.update('Movements', id, { note: String(note || '').slice(0, 500) });
+  log_(actor, 'update', 'Movements', id, 'תיקון הערה בדיווח ' + id);
+  Model.reset();
+  return { id };
+}
+
 // ---------- מחיר לקנייה בחנות ----------
 
 // unitPrice ליחידת מלאי; includesVat – אם המחיר שהוקלד כולל מע"מ
@@ -1485,6 +1495,7 @@ const ADMIN_ACTIONS = {
   'admin.movement.reverse': (req, me) => reverseMovement_(req.id, me, true),
   'admin.doc.add': (req, me) => addDoc_(req.doc || {}, me),
   'admin.movement.setProject': (req, me) => setMovementProject_(req.id, req.projectId, me),
+  'admin.movement.setNote': (req, me) => setMovementNote_(req.id, req.note, me),
   'admin.unknown.resolve': (req, me) => strip_(resolveUnknown_(req.id, req.itemId, me)),
   'admin.purchase.setPrice': (req, me) => strip_(setPurchasePrice_(req.movementId, req.unitPrice, req.includesVat, req.supplierId, me)),
   'admin.order.save': (req, me) => strip_(saveOrder_(req.order || {}, me)),
