@@ -2368,9 +2368,29 @@ function claudeSnapshot() {
       if (!folder.getViewers().concat(folder.getEditors()).some(u => u.getEmail().toLowerCase() === reader.toLowerCase())) folder.addViewer(reader);
     } catch (e) { /* כבר משותף, או כתובת לא תקינה – הקובץ עדיין נשמר */ }
   }
-  const files = folder.getFilesByName(CLAUDE_FILE);
-  if (files.hasNext()) files.next().setContent(body);
-  else folder.createFile(CLAUDE_FILE, body, MimeType.PLAIN_TEXT);
+  const put = (name, text) => {
+    const files = folder.getFilesByName(name);
+    if (files.hasNext()) files.next().setContent(text);
+    else folder.createFile(name, text, MimeType.PLAIN_TEXT);
+  };
+  put(CLAUDE_FILE, body);
+  // קבצים קטנים לפי נושא – כדי לקרוא רק את מה שצריך
+  const at = new Date().toISOString();
+  const small = (name, data) => put('חלק - ' + name + '.json', JSON.stringify({ exportedAt: at, data }));
+  const bigTables = { Movements: 1, Log: 1, Prices: 1 };
+  Object.keys(tables).forEach(t => { if (!bigTables[t]) small(t, tables[t]); });
+  const since = new Date(Date.now() - 45 * 86400000).toISOString();
+  small('Movements 45 ימים', (tables.Movements || []).filter(m => String(m.at || '') >= since));
+  small('Log 300 אחרונים', (tables.Log || []).slice(-300));
+  small('Prices', tables.Prices || []);
+  // מלאי מחושב: כל יתרה שאינה אפס (כולל שליליות), עם שמות
+  const stock = [];
+  const bal = Model.balances();
+  Object.keys(bal).forEach(itemId => Object.keys(bal[itemId]).forEach(h => {
+    const it = Db.byId('Items', itemId) || {};
+    stock.push({ itemId, item: it.name || itemId, archived: !!it.archived, holder: h, place: Model.holderName(h), qty: bal[itemId][h] });
+  }));
+  small('מלאי מחושב', stock);
   return { items: (tables.Items || []).length, movements: (tables.Movements || []).length };
 }
 
