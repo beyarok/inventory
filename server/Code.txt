@@ -2322,25 +2322,30 @@ function backupFromMenu() {
 const CLAUDE_FOLDER = 'נתונים ל-Claude';
 const CLAUDE_FILE = 'נתוני מלאי - עדכני.json';
 
+// אפשר להפעיל מהתפריט בגיליון (שואל כתובת), או ישירות מחלון הקוד (בלי חלונות – הכתובת מ-Script property בשם CLAUDE_READER).
 function connectClaude() {
-  requireOwner_();
   // הקובץ משותף (צפייה בלבד) עם חשבון הגוגל שמחובר ל-Claude – אם הסקריפט רץ בחשבון אחר. המייל לא נשמר בקוד.
-  const ui = SpreadsheetApp.getUi();
+  let ui = null;
+  try { ui = SpreadsheetApp.getUi(); } catch (e) { /* הופעל מחלון הקוד */ }
   const props = PropertiesService.getScriptProperties();
-  const cur = props.getProperty('CLAUDE_READER') || '';
-  const r = ui.prompt('חיבור ל-Claude', 'כתובת הגוגל שמחוברת ל-Claude (הקובץ ישותף איתה לצפייה בלבד).' +
-    (cur ? '\nהיום: ' + cur + ' – השאר ריק כדי לא לשנות.' : '\nאם זה החשבון הזה עצמו – השאר ריק.'), ui.ButtonSet.OK_CANCEL);
-  if (r.getSelectedButton() !== ui.Button.OK) return;
-  const email = r.getResponseText().trim();
-  if (email) props.setProperty('CLAUDE_READER', email);
+  if (ui) {
+    requireOwner_();
+    const cur = props.getProperty('CLAUDE_READER') || '';
+    const r = ui.prompt('חיבור ל-Claude', 'כתובת הגוגל שמחוברת ל-Claude (הקובץ ישותף איתה לצפייה בלבד).' +
+      (cur ? '\nהיום: ' + cur + ' – השאר ריק כדי לא לשנות.' : '\nאם זה החשבון הזה עצמו – השאר ריק.'), ui.ButtonSet.OK_CANCEL);
+    if (r.getSelectedButton() !== ui.Button.OK) return;
+    const email = r.getResponseText().trim();
+    if (email) props.setProperty('CLAUDE_READER', email);
+  }
+  const say = t => { if (ui) ui.alert(t); else Logger.log(t); };
   ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'claudeSnapshot') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('claudeSnapshot').timeBased().everyHours(1).create();
   try {
     const r = claudeSnapshot();
-    SpreadsheetApp.getUi().alert('מחובר.\nהקובץ "' + CLAUDE_FILE + '" נשמר בתיקייה "' + CLAUDE_FOLDER + '" בדרייב שלך, ויתעדכן לבד כל שעה.\n' +
-      r.items + ' פריטים, ' + r.movements + ' תנועות.');
+    say('מחובר.\nהקובץ "' + CLAUDE_FILE + '" נשמר בתיקייה "' + CLAUDE_FOLDER + '" ויתעדכן לבד כל שעה.\n' +
+      'משותף עם: ' + (props.getProperty('CLAUDE_READER') || '(אף אחד – אותו חשבון)') + '\n' + r.items + ' פריטים, ' + r.movements + ' תנועות.');
   } catch (e) {
-    SpreadsheetApp.getUi().alert('החיבור נרשם, אבל השמירה הראשונה לא הצליחה:\n' + (e.message || e));
+    say('החיבור נרשם, אבל השמירה הראשונה לא הצליחה:\n' + (e.message || e));
   }
 }
 
