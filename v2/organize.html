@@ -126,6 +126,16 @@
       : x.err ? '<span class="err">' + esc(x.err) + '</span>'
       : 'העברה: <b>' + esc(x.it.name) + ' × ' + x.m.qty + '</b> מ' + esc(x.from.name) + ' (יש שם ' + x.have + ') ל' + esc(x.to.name) +
         (x.have < x.m.qty ? ' <span class="err">– לפי המערכת אין מספיק</span>' : '')) + '</div>').join('');
+    const newItems = (plan.newItems || []).map(n => ({ n, exists: itemByName(n.name), folder: X.folderAt(n.path) }));
+    const newItemsHtml = newItems.map(x => '<div>' + (x.exists ? '✓ כבר קיים: ' + esc(x.n.name) : !x.folder ? '<span class="err">לא נמצאה קטגוריה: ' + esc(x.n.path.join(' › ')) + '</span>'
+      : 'פריט חדש: <b>' + esc(x.n.name) + '</b> ב' + esc(x.n.path.join(' › ')) + ' · ' + esc(x.n.unit || '')) + '</div>').join('');
+    const links = (plan.unknownLinks || []).map(u => linkCheck(u));
+    const willCreate = x => x.err && x.err.indexOf('לא נמצא פריט') === 0 && newItems.some(n => key(n.n.name) === key(x.u.item));
+    const linksHtml = links.map(x => '<div>' + (willCreate(x) ? '"' + esc(x.u.text) + '" ← ' + esc(x.u.item) + ' <span class="muted">(ייווצר קודם)</span>' : x.err ? '<span class="err">' + esc(x.err) + '</span>' : x.done ? '✓ כבר שויך: "' + esc(x.u.text) + '"'
+      : '"' + esc(x.u.text) + '" ← ' + esc(x.u.item)) + '</div>').join('');
+    const edits = (plan.orderEdits || []).map(e => editCheck(e));
+    const editsHtml = edits.map(x => '<div>' + (x.err ? '<span class="err">' + esc(x.err) + '</span>' : 'הזמנה ' + x.e.order + ':<br>' +
+      x.rows.map(r => '• ' + esc(r.name) + ': ' + (r.same ? '✓ כבר ' + r.to : r.from + ' → <b>' + r.to + '</b>') + ' <span class="muted">(התקבלו ' + r.got + ')</span>').join('<br>')) + '</div>').join('');
     const fixes = (plan.fixes || []).map(f => fixCheck(f));
     const fixesHtml = fixes.map(x => '<div style="padding:3px 0;border-bottom:1px solid #eee">' + (x.done ? '✓ <span class="muted">כבר נעשה:</span> ' + esc(x.f.why || '')
       : x.err ? '<span class="err">' + esc(x.err) + '</span>'
@@ -139,6 +149,9 @@
       (orders.length ? '<h2>הזמנה חדשה</h2><div class="box">' + ordersHtml + '</div>' : '') +
       (units.length ? '<h2>שינוי יחידה</h2><div class="box">' + unitsHtml + '</div>' : '') +
       (moves.length ? '<h2>העברות בין מחסנים</h2><div class="box">' + movesHtml + '</div>' : '') +
+      (newItems.length ? '<h2>פריטים חדשים</h2><div class="box">' + newItemsHtml + '</div>' : '') +
+      (links.length ? '<h2>שיוך פריט לא מוכר</h2><div class="box">' + linksHtml + '</div>' : '') +
+      (edits.length ? '<h2>תיקון כמויות בהזמנות</h2><div class="box">' + editsHtml + '</div>' : '') +
       (fixes.length ? '<h2>תיקוני דיווחים (' + fixes.length + ')</h2><div class="box">' + fixesHtml + '</div>' : '') +
       (plan.items.length && plan.folders.length ? '<h2>לא בתוכנית – נשארים איפה שהם (' + left.length + ')</h2><div class="box">' + (left.length ? left.map(i => esc(i.name) + ' <span class="muted">(' + esc(X.pathOf(i.id).join(' › ') || 'ראשי') + ')</span>').join('<br>') : 'אין') + '</div>' : '') +
       (plan.removeEmptyOld ? '<div class="hint" style="margin:10px 0">תיקיות ישנות שיישארו ריקות – יוסרו (אפשר לשחזר מהארכיון). משפחות חדשות ריקות נשארות.</div>' : '') +
@@ -147,7 +160,10 @@
     main.innerHTML = h;
     document.getElementById('other').onclick = () => { plan = null; render(); };
     // שורה אחת שלא מתאימה = לא מבצעים כלום (כדי שלא ייעשה חצי תיקון)
-    const blocked = fixes.some(x => x.err) || units.some(x => x.err) || moves.some(x => x.err);
+    const blocked = fixes.some(x => x.err) || units.some(x => x.err) || moves.some(x => x.err) || edits.some(x => x.err) ||
+      newItems.some(x => !x.exists && !x.folder) ||
+      // שיוך לפריט שעוד לא קיים – בסדר רק אם הוא ייווצר באותה הרצה
+      links.some(x => x.err && !(x.err.indexOf('לא נמצא פריט') === 0 && newItems.some(n => key(n.n.name) === key(x.u.item))));
     if (blocked) {
       const go = document.getElementById('go');
       go.disabled = true;
@@ -205,6 +221,48 @@
     const have = it && from ? (stockOf(boot.data, it.id)['L:' + from.id] || 0) : 0;
     return { m, done, it, from, to, have, err };
   }
+  // שיוך "פריט לא מוכר" לפריט (לפי מספר הדיווח, ובדיקה שהטקסט הוא מה שציפינו)
+  function linkCheck(u) {
+    const t = boot.data.tables;
+    const uk = t.UnknownItems.find(x => x.id === u.id);
+    if (!uk) return { u, err: 'לא נמצא פריט לא מוכר ' + u.id };
+    if (key(uk.text) !== key(u.text)) return { u, err: u.id + ' הוא "' + uk.text + '" ולא "' + u.text + '" – לא נוגעים' };
+    if (uk.status === 'linked') return { u, done: true };
+    if (uk.status !== 'open') return { u, err: '"' + uk.text + '" כבר לא פתוח (' + uk.status + ')' };
+    const it = itemByName(u.item);
+    if (!it) return { u, err: 'לא נמצא פריט: ' + u.item };
+    return { u, uk, it };
+  }
+  // תיקון כמויות בהזמנה שנשלחה – בדיוק כמו "ערוך הזמנה" במסך הניהול (amend): שאר השורות נשארות כמו שהן
+  function editCheck(e) {
+    const t = boot.data.tables;
+    const o = t.Orders.find(x => Number(x.number) === Number(e.order));
+    if (!o) return { e, err: 'לא נמצאה הזמנה ' + e.order };
+    if (['sent', 'partial'].indexOf(o.status) < 0) return { e, err: 'הזמנה ' + e.order + ' לא פתוחה (' + o.status + ')' };
+    const all = t.OrderLines.filter(l => l.orderId === o.id);
+    const rows = [];
+    for (const c of e.lines) {
+      // שורה פעילה של הפריט; ואם אין – שורה שאופסה (כדי להחזיר אותה)
+      let l = all.filter(x => x.itemId === c.itemId && x.qtyBuy > 0);
+      if (!l.length) l = all.filter(x => x.itemId === c.itemId);
+      const it = t.Items.find(i => i.id === c.itemId) || {};
+      if (l.length !== 1) return { e, err: 'בהזמנה ' + e.order + ' לא נמצאה שורה אחת של ' + (c.item || c.itemId) };
+      if (c.item && key(it.name) !== key(c.item)) return { e, err: c.itemId + ' הוא "' + it.name + '" ולא "' + c.item + '"' };
+      if (c.from !== undefined && Number(l[0].qtyBuy) !== Number(c.from) && Number(l[0].qtyBuy) !== Number(c.to)) return { e, err: 'הזמנה ' + e.order + ' · ' + it.name + ': רשום ' + l[0].qtyBuy + ' ולא ' + c.from + ' – לא נוגעים' };
+      const got = Math.round(((boot.data.receivedByLine[l[0].id] || 0) / (l[0].buyUnitQty || 1)) * 100) / 100;
+      if (c.to < got) return { e, err: 'הזמנה ' + e.order + ' · ' + it.name + ': כבר התקבלו ' + got + ', אי אפשר ' + c.to };
+      rows.push({ line: l[0], name: it.name, from: l[0].qtyBuy, to: c.to, got, same: Number(l[0].qtyBuy) === Number(c.to) });
+    }
+    const payload = { id: o.id, amend: true, supplierId: o.supplierId, destId: o.destId,
+      destIds: String(o.destIds || '').split(',').filter(Boolean).length ? String(o.destIds).split(',').filter(Boolean) : [o.destId],
+      pricesIncludeVat: !!o.pricesIncludeVat, note: o.note || '', supplierNote: o.supplierNote || '', extraDiscount: Number(o.extraDiscount) || 0,
+      lines: all.filter(l => l.qtyBuy > 0 || rows.some(r => r.line.id === l.id)).map(l => {
+        const r = rows.find(x => x.line.id === l.id);
+        return { id: l.id, itemId: l.itemId, destId: l.destId || o.destId, qtyBuy: r ? r.to : l.qtyBuy,
+          listPrice: l.listPrice === '' || l.listPrice === null || l.listPrice === undefined ? null : l.listPrice, discount: l.discount || 0, unitPriceBuy: l.unitPriceBuy, saveToList: false };
+      }) };
+    return { e, o, rows, payload, done: rows.every(r => r.same) };
+  }
   // תיקון דיווח: reverse = ביטול תנועה קיימת לפי מספר; move = דיווח חדש (משיכה, העברה, ספירה, נהרס...).
   // key קבוע לכל שורה → נשלח כ-clientKey, והשרת לא רושם אותו פעמיים גם אם מריצים שוב.
   const TYPE_NAMES = { pull: 'לקיחה לפרויקט', transfer: 'העברה', count: 'ספירה', broken: 'נהרס', lost: 'אבד', found: 'נמצא' };
@@ -228,6 +286,8 @@
     if (t.Movements.some(x => x.clientKey === 'fix:' + f.key)) return { f, done: true };
     const loc = n => n ? t.Locations.find(l => !l.archived && key(l.name) === key(n)) : null;
     const it = m.itemId ? t.Items.find(i => i.id === m.itemId && !i.archived) : itemByName(m.item);
+    // פריט שייווצר באותה הרצה – נבדק שוב לפני הביצוע
+    if (!it && !m.itemId && (plan.newItems || []).some(n => key(n.name) === key(m.item))) return { f, text: (TYPE_NAMES[m.type] || m.type) + ': ' + m.item + ' (פריט חדש)' };
     if (!it) return { f, err: 'לא נמצא פריט: ' + (m.item || m.itemId) };
     if (m.item && m.itemId && key(it.name) !== key(m.item)) return { f, err: 'הפריט ' + m.itemId + ' הוא "' + it.name + '" ולא "' + m.item + '" – לא נוגעים' };
     const from = loc(m.from), to = loc(m.to);
@@ -368,6 +428,35 @@
         await call({ action: 'admin.movement.add', movement: { type: 'transfer', itemId: x.it.id, qty: m.qty, from: 'L:' + x.from.id, to: 'L:' + x.to.id,
           note: ((m.note || '') + ' ' + (m.tag || '')).trim() } });
         say('✓ הועברו ' + m.qty + ' ' + x.it.name + ' מ' + x.from.name + ' ל' + x.to.name);
+        await refresh();
+      }
+      // 7א. פריטים חדשים
+      for (const n of plan.newItems || []) {
+        if (itemByName(n.name)) { say('✓ כבר קיים: ' + n.name); continue; }
+        const X2 = index(boot.data);
+        const folder = X2.folderAt(n.path);
+        if (!folder) { fail('לא נמצאה קטגוריה: ' + n.path.join(' › ')); return; }
+        const unit = boot.data.tables.Units.find(u => !u.archived && key(u.name) === key(n.unit));
+        await call({ action: 'admin.save', entity: 'Items', record: { parentId: folder.id, name: n.name, unitId: unit ? unit.id : '', aliases: n.aliases || '' } });
+        say('✓ נוצר פריט: ' + n.name);
+        await refresh();
+      }
+      // 7ב. שיוך פריט לא מוכר
+      for (const u of plan.unknownLinks || []) {
+        const x = linkCheck(u);
+        if (x.done) { say('✓ כבר שויך: ' + u.text); continue; }
+        if (x.err) { fail(x.err); return; }
+        await call({ action: 'admin.unknown.resolve', id: x.uk.id, itemId: x.it.id });
+        say('✓ "' + u.text + '" שויך ל' + x.it.name);
+        await refresh();
+      }
+      // 7ג. תיקון כמויות בהזמנות
+      for (const e of plan.orderEdits || []) {
+        const x = editCheck(e);
+        if (x.err) { fail(x.err); return; }
+        if (x.done) { say('✓ הזמנה ' + e.order + ' כבר מתוקנת'); continue; }
+        await call({ action: 'admin.order.save', order: x.payload });
+        say('✓ הזמנה ' + e.order + ': ' + x.rows.filter(r => !r.same).map(r => r.name + ' ' + r.from + '→' + r.to).join(', '));
         await refresh();
       }
       // 8. תיקוני דיווחים – לפי הסדר בקובץ
