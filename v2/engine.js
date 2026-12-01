@@ -15,7 +15,7 @@
 (() => {
   const FB = 'https://www.gstatic.com/firebasejs/12.4.0/';
   const CHUNK_CHARS = 60000;      // גודל חלק (תווים). קטן = שמירה מהירה גם בטלפון
-  const FIELD_WRITES = ['Movements', 'UnknownItems', 'Orders', 'Docs'];   // מה שעובד שטח יכול לשנות
+  const FIELD_WRITES = ['Movements', 'UnknownItems', 'Orders', 'Docs', 'Readings', 'FleetEvents', 'Maint', 'EventNotes'];   // מה שעובד שטח יכול לשנות
   const ADMIN_ONLY_TABLES = ['Log'];                               // מה שעובד שטח לא קורא
   const TMP_VER = '__ver__';
 

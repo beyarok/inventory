@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#4A3524">
+<title>הכנסת נתוני הצי</title>
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+<script>window.V = '?v=' + Date.now(); document.write('<link rel="stylesheet" href="../admin.css' + V + '">');</script>
+<style>
+  .main { max-width: 900px; margin: 0 auto; }
+  .steps div { padding: 2px 0; }
+  .bad { color: var(--danger); }
+  .ok { color: var(--ok, #3B6D11); }
+</style>
+</head>
+<body>
+<div class="main" id="main"><div class="center muted">טוען…</div></div>
+<script>
+  const FAKE = location.hostname === 'localhost' && /[?&]fake=1/.test(location.search);
+  (FAKE ? ['../../tests/fake-firebase.js'] : []).concat(['config.js', '../texts.js', 'core.js', 'engine.js']).forEach(f => document.write('<script src="' + f + V + '"><\/script>'));
+</script>
+<script>
+// הכנסת נתוני הצי מהגיליון הישן, לפי קובץ שהוכן (JSON): כלים, קריאות, מסמכים, טיפולים תקופתיים, תקלות וטיפולים, מוסכים.
+// לפני שמשהו משתנה – רואים הכל כאן. הרצה שנייה בטוחה: כלי שכבר קיים (לפי המזהה הישן, VEH-001) – מדלגים עליו ועל כל מה ששייך לו.
+(async () => {
+  const main = document.getElementById('main');
+  const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const key = s => String(s || '').replace(/[׳']/g, "'").replace(/\s+/g, ' ').trim();
+  const api = req => window.LOCAL_API(Object.assign({ session: 'fb' }, req));
+  await ENGINE.init('admin');
+  let boot = await api({ action: 'admin.bootstrap' });
+  if (!boot.ok) {
+    main.innerHTML = '<div class="box" style="margin-top:40px">צריך קודם להיכנס למסך הניהול בדפדפן הזה (הקישור האישי), ואז לחזור לכאן.<br><br><a class="link" href="admin.html">למסך הניהול</a></div>';
+    return;
+  }
+  let data = null;
+
+  function plan() {
+    const b = boot.data;
+    const people = {};
+    b.tables.People.filter(p => !p.archived).forEach(p => { people[key(p.name)] = p.id; });
+    const exists = {};
+    (b.tables.Assets || []).forEach(a => { if (a.legacyId) exists[a.legacyId] = a; });
+    const fresh = data.assets.filter(a => !exists[a.legacyId]);
+    const ids = new Set(fresh.map(a => a.legacyId));
+    const owners = {};
+    fresh.forEach(a => { if (a.owner) owners[a.owner] = people[key(a.owner)] || ''; });
+    const garagesHave = {};
+    (b.tables.Garages || []).filter(g => !g.archived).forEach(g => { garagesHave[key(g.name)] = g.id; });
+    const types = {};
+    (b.tables.DocTypes || []).forEach(t => { types[key(t.name)] = t.id; });
+    const pick = list => (list || []).filter(x => ids.has(x.asset));
+    return { fresh, skipped: data.assets.filter(a => exists[a.legacyId]), owners, garagesHave, types,
+      readings: pick(data.readings), docs: pick(data.docs), plans: pick(data.plans), events: pick(data.events),
+      garagesNew: (data.garages || []).filter(g => !garagesHave[key(g.name)]) };
+  }
+
+  function render(log) {
+    let h = '<h1>הכנסת נתוני הצי</h1>';
+    if (!data) {
+      h += '<div class="box"><p>בוחרים את הקובץ שהוכן (‎.json). לפני שמשהו משתנה – רואים כאן בדיוק מה ייעשה.</p><input type="file" id="file" accept=".json,application/json"></div>';
+      main.innerHTML = h;
+      document.getElementById('file').onchange = async e => {
+        try { data = JSON.parse(await e.target.files[0].text()); if (!data.assets) throw new Error('אין כלים בקובץ'); render(); } catch (err) { alert('הקובץ לא נקרא: ' + err.message); }
+      };
+      return;
+    }
+    const p = plan();
+    const missingOwners = Object.keys(p.owners).filter(n => !p.owners[n]);
+    h += '<div class="box"><b>' + esc(data.source || '') + '</b><div class="steps" style="margin-top:8px">' +
+      '<div>כלים חדשים: <b>' + p.fresh.length + '</b>' + (p.skipped.length ? ' · כבר קיימים (מדלגים): ' + p.skipped.length : '') + '</div>' +
+      '<div>קריאות: ' + p.readings.length + ' · מסמכים: ' + p.docs.length + ' · טיפולים תקופתיים: ' + p.plans.length + ' · תקלות וטיפולים: ' + p.events.length + '</div>' +
+      '<div>מוסכים חדשים: ' + p.garagesNew.length + '</div>' +
+      '<div>אחראים: ' + Object.keys(p.owners).map(n => p.owners[n] ? '<span class="ok">' + esc(n) + ' ✓</span>' : '<span class="bad">' + esc(n) + ' – לא ברשימת האנשים</span>').join(' · ') + '</div>' +
+      (missingOwners.length ? '<div class="bad">מי שלא ברשימה – הכלים שלו ייכנסו בלי אחראי. אפשר להוסיף אותו קודם במלאי › אנשים ומקומות.</div>' : '') +
+      '</div></div>';
+    h += '<div class="box" style="margin-top:12px;padding:0"><table><tr><th>מזהה</th><th>שם</th><th>אחראי</th><th></th></tr>' +
+      data.assets.map(a => '<tr><td class="muted">' + esc(a.legacyId) + '</td><td>' + esc(a.name) + (a.plate ? ' <span class="muted small">' + esc(a.plate) + '</span>' : '') + '</td><td>' + esc(a.owner || '') + '</td><td>' +
+        (p.fresh.indexOf(a) >= 0 ? '<span class="ok">ייכנס</span>' : '<span class="muted">כבר קיים</span>') + '</td></tr>').join('') + '</table></div>';
+    h += '<div class="box steps" id="log" style="margin-top:12px' + (log ? '' : ';display:none') + '">' + (log || '') + '</div>';
+    h += '<div class="btns" style="margin:16px 0 40px"><button class="btn p" id="go"' + (p.fresh.length ? '' : ' disabled') + '>בצע</button><a class="btn" href="admin.html">למסך הניהול</a></div>';
+    main.innerHTML = h;
+    document.getElementById('go').onclick = () => run(p);
+  }
+
+  async function run(p) {
+    const lines = [];
+    let errors = 0;
+    const say = (t, bad) => {
+      lines.push('<div class="' + (bad ? 'bad' : '') + '">' + esc(t) + '</div>');
+      if (bad) errors++;
+      const el = document.getElementById('log');
+      el.style.display = '';
+      el.innerHTML = lines.join('');
+    };
+    document.getElementById('go').disabled = true;
+    const call = async (req, what) => { const r = await api(req); if (!r.ok) say(what + ': ' + r.error, true); return r.ok ? r.data : null; };
+    if (!(boot.data.tables.DocTypes || []).length) { await call({ action: 'admin.fleet.init' }, 'רשימות הצי'); boot = await api({ action: 'admin.bootstrap' }); p = plan(); }
+    const garage = {};
+    (boot.data.tables.Garages || []).filter(g => !g.archived).forEach(g => { garage[key(g.name)] = g.id; });
+    for (const g of p.garagesNew) {
+      const r = await call({ action: 'admin.fleet.save', entity: 'Garages', record: { name: g.name, kind: g.kind || '' } }, 'מוסך ' + g.name);
+      if (r) garage[key(g.name)] = r.id;
+    }
+    say('מוסכים: ' + p.garagesNew.length);
+    const assetId = {};
+    for (const a of p.fresh) {
+      const r = await call({ action: 'admin.fleet.save', entity: 'Assets', record: { name: a.name, cat: a.cat, maker: a.maker || '', model: a.model || '', year: a.year || '', plate: a.plate || '',
+        serial: a.serial || '', meter: a.meter || '', ownerId: p.owners[a.owner] || '', status: a.status || 'active', track: a.track !== undefined ? a.track : !!a.meter,
+        ownership: a.ownership || '', note: a.note || '', legacyId: a.legacyId, garageId: garage[key(a.garage)] || '' } }, 'כלי ' + a.name);
+      if (r) assetId[a.legacyId] = r.id;
+    }
+    say('כלים: ' + Object.keys(assetId).length + ' מתוך ' + p.fresh.length);
+    let n = 0;
+    for (const x of p.readings) {
+      if (!assetId[x.asset]) continue;
+      if (await call({ action: 'admin.fleet.reading', reading: { assetId: assetId[x.asset], value: x.value, date: x.date, note: 'מהגיליון' } }, 'קריאה ' + x.asset)) n++;
+    }
+    say('קריאות: ' + n);
+    n = 0;
+    for (const d of p.docs) {
+      const typeId = p.types[key(d.type)];
+      if (!assetId[d.asset] || !typeId) { if (!typeId) say('סוג מסמך לא מוכר: ' + d.type, true); continue; }
+      if (await call({ action: 'admin.fleet.doc', doc: { assetId: assetId[d.asset], typeId, number: d.number || '', company: d.company || '', from: d.from || '', to: d.to || '',
+        notNeeded: !!d.notNeeded, url: d.url || '' } }, 'מסמך ' + d.asset + ' ' + d.type)) n++;
+    }
+    say('מסמכים: ' + n);
+    n = 0;
+    for (const x of p.plans) {
+      if (!assetId[x.asset]) continue;
+      if (await call({ action: 'admin.fleet.save', entity: 'Plans', record: { assetId: assetId[x.asset], name: x.name, every: x.every || '', unit: x.unit || '', months: x.months || '',
+        lastValue: x.lastValue === null || x.lastValue === undefined ? '' : x.lastValue, lastDate: x.lastDate || '', threshold: x.threshold || '' } }, 'טיפול ' + x.asset)) n++;
+    }
+    say('טיפולים תקופתיים: ' + n);
+    n = 0;
+    for (const e of p.events) {
+      if (!assetId[e.asset]) continue;
+      if (await call({ action: 'admin.fleet.event', event: { assetId: assetId[e.asset], type: e.type, status: e.status, at: e.at, doneAt: e.doneAt || undefined, text: e.text, done: e.done || '',
+        down: !!e.down, garageId: garage[key(e.garage)] || '', cost: e.cost || undefined, reading: e.reading || undefined, nextAction: e.nextAction || '', note: 'מהגיליון' } }, 'תקלה ' + e.asset)) n++;
+    }
+    say('תקלות וטיפולים: ' + n);
+    say(errors ? 'הסתיים עם ' + errors + ' בעיות (למעלה)' : 'הסתיים ✓', !!errors);
+    boot = await api({ action: 'admin.bootstrap' });
+    render(lines.join(''));
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

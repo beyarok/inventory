@@ -153,7 +153,19 @@
   const pullProject = p => ((S.ix.projects[p.projectId] || {}).name || p.projectName || '') + (p.closed ? ' ' + TX.closedTag : '');
 
   // ---------- ניווט ----------
-  const stack = [{ v: 'home' }];
+  // לכל לשונית (מלאי / צי) מסלול משלה: מעבר בין הלשוניות וחזרה = בדיוק איפה שעצרו
+  const STACKS = { inv: [{ v: 'home' }], fleet: [{ v: 'fhome' }] };
+  let stack = STACKS.inv;
+  S.tab = 'inv';
+  function setTab(t) {
+    if (!STACKS[t]) return;
+    S.tab = t;
+    stack = STACKS[t];
+    store.set('tab', t);
+    S.toast = null;
+    render();
+    window.scrollTo(0, 0);
+  }
   let skipPops = 0;
   const cur = () => stack[stack.length - 1];
   function go(view) {
@@ -998,9 +1010,11 @@
     if (S.fatal) { app.innerHTML = VIEWS.message({ text: S.fatal }); return; }
     if (!S.data) { app.innerHTML = VIEWS.message({ text: TX.loading }); return; }
     const v = cur();
-    const html = (VIEWS[v.v] || VIEWS.home)(v);
-    app.innerHTML = html + toastHtml();
-    app.classList.toggle('bb', html.indexOf('class="bbar"') >= 0);
+    const html = (VIEWS[v.v] || (S.tab === 'fleet' && VIEWS.fhome) || VIEWS.home)(v);
+    // לשוניות מלאי / צי למטה – כשאין במסך כפתור פעולה קבוע (באמצע פעולה הן לא מפריעות)
+    const tabs = window.FleetField && html.indexOf('class="bbar"') < 0 ? window.FleetField.tabsHtml() : '';
+    app.innerHTML = html + tabs + toastHtml();
+    app.classList.toggle('bb', html.indexOf('class="bbar"') >= 0 || !!tabs);
   }
 
   function toastHtml() {
@@ -1597,15 +1611,17 @@
     S.serverBoot = JSON.stringify(boot);
     S.data = boot;
     S.queue.forEach(applyLocal);
+    if (window.FleetField) window.FleetField.applyQueue();
     buildIndex();
     store.set('boot', S.data);
-    if (['finish', 'unknown', 'pick'].indexOf(cur().v) < 0) softRender();
+    if (['finish', 'unknown', 'pick', 'freport', 'ffault', 'fnote', 'fmaint', 'ffix'].indexOf(cur().v) < 0) softRender();
   }
   // הנתונים מהשרת + מה שעוד בתור (אחרי ביטול של דיווח שבתור)
   function rebuildLocal() {
     if (!S.serverBoot) return;
     S.data = JSON.parse(S.serverBoot);
     S.queue.forEach(applyLocal);
+    if (window.FleetField) window.FleetField.applyQueue();
     buildIndex();
     store.set('boot', S.data);
   }
@@ -1756,7 +1772,7 @@
   // שם אוטומטי: איזה טופס · על מה · מי · מתי
   function queueDoc(v, clientKey, orderId, what) {
     if (!v.photos || !v.photos.length || !window.ENGINE) return;
-    const job = { id: uuid(), clientKey, orderId: orderId || '', kind: v.unknownText ? 'unknown' : v.action || 'receive',
+    const job = { id: uuid(), clientKey, orderId: orderId || '', kind: v.docKind || (v.unknownText ? 'unknown' : v.action || 'receive'),
       name: what + ' · ' + S.data.me.name + ' · ' + stamp(), images: v.photos.slice(), token: S.token };
     v.photos = [];
     idbDo('readwrite', st => st.put(job)).then(() => { DOCS.count += 1; flushDocs(); }).catch(() => { /* אין אחסון – מוותרים על המסמך */ });
@@ -1798,6 +1814,14 @@
     history.replaceState({ n: 1 }, '');
     S.data = store.get('boot', null);
     S.queue = store.get('queue', []);
+    if (window.FleetField) {
+      window.FleetField.init();
+      const t = store.get('tab', 'inv');
+      S.tab = t === 'fleet' ? 'fleet' : 'inv';
+      stack = STACKS[S.tab];
+      // פתיחה מהתראה: ?go=fleet
+      if (params.get('go') === 'fleet') { S.tab = 'fleet'; stack = STACKS.fleet; }
+    }
     if (S.data) buildIndex();
     render();
     // קודם שולחים מה שמחכה (התשובה מביאה גם נתונים טריים); אם אין מה לשלוח – רק מרעננים
@@ -1819,5 +1843,9 @@
     if ('serviceWorker' in navigator && !window.DEMO_HANDLE) navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 
-  window.FieldApp = { start, S };
+  H.tab = el => setTab(el.dataset.v);
+
+  // מה שלשונית הצי (fleet-field.js) משתמשת בו – אותו מראה, אותו ניווט, אותה תקשורת
+  window.FieldApp = { start, S, VIEWS, H, go, back, goHome, cur, render, softRender, toast, api, store, esc, fmt, uuid, ICON, top, setTab,
+    applyBoot, rebuildLocal, refresh, banners, photosHtml, queueDoc };
 })();

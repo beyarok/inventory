@@ -72,6 +72,10 @@
     archTab: 'moves',
     logQ: '',
     logPerson: '',
+    // מערכת פעילה במסך הניהול: inv = מלאי, fleet = צי (fleet-admin.js)
+    sys: (() => { try { return localStorage.getItem((window.STORE_PREFIX || 'inv:') + 'admin:sys') || 'inv'; } catch (e) { return 'inv'; } })(),
+    fsec: 'home',
+    fpar: {},
   };
 
   async function api(action, payload) {
@@ -364,13 +368,16 @@
     const ae = document.activeElement;
     const keepAttr = ae && ae.matches && ['data-olf', 'data-plf', 'data-od'].find(a => ae.hasAttribute(a));
     const keep = keepAttr ? { sel: 'main [' + keepAttr + '="' + ae.getAttribute(keepAttr) + '"]' + (ae.dataset.key !== undefined ? '[data-key="' + ae.dataset.key + '"]' : ''), value: ae.value, type: ae.type } : null;
+    const fleet = !!window.FleetAdmin && A.sys === 'fleet';
+    const sysSwitch = window.FleetAdmin ? '<div class="sys"><button class="' + (fleet ? '' : 'on') + '" data-a="sys" data-v="inv">' + esc(TA.sysInv || 'מלאי') +
+      '</button><button class="' + (fleet ? 'on' : '') + '" data-a="sys" data-v="fleet">' + esc(TA.sysFleet || 'צי') + '</button></div>' : '';
+    const nav = fleet ? window.FleetAdmin.nav() : SECTIONS.map(s => '<button class="' + (A.section === s ? 'on' : '') + '" data-a="section" data-s="' + s + '">' + ICON[s] +
+      esc(TA.menu[s]) + (badge[s] ? '<span class="badge">' + badge[s] + '</span>' : '') + '</button>').join('');
     app.innerHTML = '<div class="topbar"><button data-a="menu">' + ICON.menu + '</button><b>' + esc(TA.appName) + '</b></div>' +
-      '<div class="shell"><aside class="side" id="side"><div class="brand">' + ICON.leaf + esc(TA.appName) + '</div><nav class="nav">' +
-      SECTIONS.map(s => '<button class="' + (A.section === s ? 'on' : '') + '" data-a="section" data-s="' + s + '">' + ICON[s] +
-        esc(TA.menu[s]) + (badge[s] ? '<span class="badge">' + badge[s] + '</span>' : '') + '</button>').join('') +
-      '</nav>' + (window.INSTALL_PROMPT ? '<button class="fieldlink" data-a="install">' + ICON.plus + esc(TA.installApp) + '</button>' : '') +
+      '<div class="shell"><aside class="side" id="side"><div class="brand">' + ICON.leaf + esc(TA.appName) + '</div>' + sysSwitch + '<nav class="nav">' +
+      nav + '</nav>' + (window.INSTALL_PROMPT ? '<button class="fieldlink" data-a="install">' + ICON.plus + esc(TA.installApp) + '</button>' : '') +
       fieldShortcut() + '<div class="who"><span>' + esc(A.d.me.name) + '</span><button data-a="logout">' + esc(TA.logout) + '</button></div></aside>' +
-      '<main class="main" id="main">' + (VIEW[A.section] || VIEW.soon)(dg) + '</main></div>';
+      '<main class="main" id="main">' + (fleet ? window.FleetAdmin.view() : (VIEW[A.section] || VIEW.soon)(dg)) + '</main></div>';
     if (keep && keep.type !== 'checkbox') {
       const el = document.querySelector(keep.sel);
       if (el) { el.value = keep.value; el.focus(); }
@@ -3319,5 +3326,15 @@
     }
   }
 
-  window.AdminApp = { start, A };
+  H.sys = el => {
+    A.sys = el.dataset.v;
+    try { localStorage.setItem((window.STORE_PREFIX || 'inv:') + 'admin:sys', A.sys); } catch (e) { /* */ }
+    render();
+    const m = document.getElementById('main');
+    if (m) m.scrollTop = 0;
+    if (A.sys === 'fleet' && window.FleetAdmin) window.FleetAdmin.entered();
+  };
+
+  // מה שמסך הצי (fleet-admin.js) משתמש בו – אותו מראה ואותה דרך שמירה כמו המלאי
+  window.AdminApp = { start, A, H, ICON, esc, fmt, modal, closeModal, confirmBox, mutate, toast, render, safeRender, fieldUrl };
 })();

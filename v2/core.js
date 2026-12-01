@@ -39,11 +39,47 @@ const SCHEMA = {
   Log: ['at', 'byPersonId', 'action', 'entity', 'entityId', 'summary', 'before', 'after'],
   // מסמכים מצולמים (PDF ב-Drive): קבלת סחורה, קנייה בחנות, נזק, פריט לא מוכר, הצעת מחיר...
   Docs: ['id', 'at', 'byPersonId', 'kind', 'name', 'fileId', 'url', 'orderId', 'clientKey', 'note', 'archived:b'],
+
+  // ---------- צי (Fleet.gs) ----------
+  // cat: vehicle | equipment | trailer | other · meter: km | h | '' · status: active | stored | sold (נמכר = ארכיון)
+  // הקריאה הנוכחית לא נשמרת בכלי – מחושבת מ-Readings. legacyId = המזהה בגיליון הישן (VEH-001)
+  Assets: ['id', 'name', 'cat', 'maker', 'model', 'year:n', 'plate', 'serial', 'meter', 'status', 'ownerId', 'track:b',
+    'ownership', 'garageId', 'tech', 'photoUrl', 'buyDate', 'buyPrice:n', 'folderUrl', 'note', 'legacyId', 'createdAt', 'archived:b'],
+  // כל קריאת מונה: דיווח (report), מתקלה (fault), מטיפול (service), מהמשרד (admin). noMove = "לא זז".
+  // routineIds – פעולות תחזוקה שוטפת שסומנו כבוצעו (מופרדות בפסיק). undone = בוטל / הוחלף. flags: jump = קפיצה חריגה שאושרה
+  Readings: ['id', 'assetId', 'at', 'clientAt', 'clientKey', 'value:n', 'noMove:b', 'kind', 'byPersonId', 'round',
+    'routineIds', 'eventId', 'undone:b', 'flags', 'note'],
+  // סוגי מסמכים: appliesTo = קטגוריות (vehicle,equipment,trailer) – לחסר מסמך; expires = יש תוקף והתראות
+  DocTypes: ['id', 'name', 'appliesTo', 'expires:b', 'sort:n', 'archived:b'],
+  // מסמך של כלי. hist = הוחלף בחדש. notNeeded = "לא נדרש לכלי הזה"
+  AssetDocs: ['id', 'assetId', 'typeId', 'number', 'company', 'from', 'to', 'cost:n', 'url', 'note', 'hist:b', 'notNeeded:b',
+    'renewBy', 'byPersonId', 'createdAt', 'archived:b'],
+  // תקלה / טיפול / תיקון / החלפה / בדיקה. status: open | work | closed. down = משבית
+  FleetEvents: ['id', 'number:n', 'assetId', 'type', 'at', 'clientKey', 'text', 'down:b', 'status', 'garageId', 'plannedAt',
+    'doneAt', 'done', 'reading:n', 'cost:n', 'invoiceUrl', 'photoUrls', 'planId', 'byPersonId', 'note', 'archived:b'],
+  // טיפול תקופתי: every ביחידות המדד (unit), או כל months חודשים – המוקדם. threshold = כמה לפני להתריע
+  Plans: ['id', 'assetId', 'name', 'every:n', 'unit', 'months:n', 'lastValue:n', 'lastDate', 'threshold:n', 'active:b', 'archived:b'],
+  // תחזוקה שוטפת: appliesTo = equipment | vehicle | all | רשימת מזהי כלים (בפסיק)
+  // every = ימים; hours = או כל כך הרבה שעות מנוע (המוקדם). שבוע שהכלי לא זז – לא נספר
+  Routine: ['id', 'name', 'every:n', 'appliesTo', 'active:b', 'sort:n', 'archived:b', 'hours:n'],
+  Garages: ['id', 'name', 'kind', 'contact', 'phone', 'address', 'note', 'archived:b'],
+  // ביצוע תחזוקה שוטפת – רשומה נפרדת מהקריאה. doneAt = יום הביצוע (לא יום הדיווח). skipped = "לא הצלחתי" + reason
+  Maint: ['id', 'assetId', 'routineId', 'doneAt', 'at', 'clientKey', 'byPersonId', 'skipped:b', 'reason', 'note', 'undone:b'],
+  // עדכונים על תקלה: kind = update | close | reopen | invoice | work. down = שינוי מצב הכלי (TRUE/FALSE, ריק = לא השתנה)
+  EventNotes: ['id', 'eventId', 'at', 'clientKey', 'byPersonId', 'kind', 'text', 'photoUrls', 'down', 'cost:n', 'invoiceUrl'],
 };
+// אירוע: הפעולה הבאה, מי ועד מתי; מי סגר
+SCHEMA.FleetEvents.push('nextAction', 'nextBy', 'nextDue', 'closedBy');
+// כלי: הגבלת שימוש (למשל "משוחרר, בלי להשתמש בדלת") – נפרד מהתיקונים הפתוחים
+SCHEMA.Assets.push('restriction', 'restrictionAt', 'restrictionBy');
+// עמודות שנוספו לאנשים בשביל הצי (טלפון, רישיון נהיגה)
+SCHEMA.People.push('phone', 'license', 'licenseTo');
 
 const ID_PREFIX = {
   Items: 'IT', Units: 'UN', Locations: 'LC', ContainerProjects: 'CP', People: 'PE', Projects: 'PR',
   Suppliers: 'SU', Movements: 'MV', UnknownItems: 'UK', Orders: 'OR', OrderLines: 'OL', Prices: 'PC', Docs: 'DC', SupplierItems: 'SI',
+  Assets: 'AS', Readings: 'RD', DocTypes: 'DT', AssetDocs: 'AD', FleetEvents: 'FE', Plans: 'PL', Routine: 'RT', Garages: 'GA',
+  Maint: 'MT', EventNotes: 'EN',
 };
 
 const DEFAULT_SETTINGS = {
@@ -55,6 +91,14 @@ const DEFAULT_SETTINGS = {
   companyName: 'אומנויות בירוק בע"מ',
   companyDetails: '',   // פרטי החברה במסמך הזמנה לספק (כתובת, ח.פ., טלפון)
   lastDigestAt: '',
+  // צי
+  fleetWeeklyDay: '4',     // יום בקשת הדיווח השבועי (0 = ראשון ... 4 = חמישי)
+  fleetMonthlyDay: '1',    // יום בחודש לדיווח ק"מ
+  fleetRemindAfter: '2',   // אחרי כמה ימים בלי דיווח – תזכורת ו"לא דווח" אצל המנהל
+  fleetOpenDays: '3',      // תקלה פתוחה יותר מזה – לסיכום המנהל
+  fleetDocDays: '30',      // מסמך שפג בעוד פחות מזה – לחידוש
+  fleetAlerts: '',         // ערוץ לכל התראה (JSON {key: 'app'|'mail'|'both'}), ריק = ברירת מחדל
+  nextFleetEventNumber: '1',
 };
 
 const DEFAULT_UNITS = ['יחידה', 'מטר', 'גליל', 'קרטון', 'ליטר', 'קילו', 'זוג'];
@@ -1014,7 +1058,7 @@ function cancelLineRest_(lineId, actor, kind, note) {
 const EDITABLE = {
   Units: ['name'],
   Locations: ['name', 'type', 'address'],
-  People: ['name', 'role', 'email', 'alerts'],
+  People: ['name', 'role', 'email', 'alerts', 'phone', 'license', 'licenseTo'],
   Suppliers: ['name', 'phone', 'contact', 'note', 'email', 'vatId', 'address', 'extraDiscount'],
   Projects: ['name', 'note'],
   Items: ['parentId', 'name', 'kind', 'unitId', 'buyUnitName', 'buyUnitQty', 'minQty', 'aliases', 'imageId', 'value', 'sort', 'isFolder'],
@@ -1179,11 +1223,14 @@ function moveStock_(fromItemId, toItemId, holders, actor) {
 // ---------- ארכיון ----------
 
 function archive_(entity, id, actor) {
+  if (FLEET_EDITABLE[entity]) return fleetArchive_(entity, id, actor, true);
   const rec = Db.byId(entity, id);
   if (!rec || !EDITABLE[entity]) userError_(MSG.conflict);
   if (entity === 'People') {
     const tools = Model.heldBy('P:' + id);
     if (tools.length) userError_(MSG.personHasTools, { name: rec.name, n: tools.reduce((s, t) => s + t.qty, 0) });
+    const owned = Db.all('Assets').filter(a => a.ownerId === id && a.status !== 'sold');
+    if (owned.length) userError_('{name} אחראי על {n} כלים בצי. קודם צריך להעביר אותם לאחראי אחר.', { name: rec.name, n: owned.length });
     if (rec.role === 'admin' && adminCount_() <= 1) userError_(MSG.lastAdmin);
   }
   if (entity === 'Locations' && Model.heldBy('L:' + id).length) userError_(MSG.locationHasStock, { name: rec.name });
@@ -1222,6 +1269,7 @@ function projectHasMoves_(id) {
 }
 
 function restore_(entity, id, actor) {
+  if (FLEET_EDITABLE[entity]) return fleetArchive_(entity, id, actor, false);
   const rec = Db.byId(entity, id);
   if (!rec || !EDITABLE[entity]) userError_(MSG.conflict);
   if (entity === 'Items') {
@@ -1415,20 +1463,775 @@ function newPersonToken_(id, actor) {
   return Db.byId('People', id);
 }
 
-const EDITABLE_SETTINGS = ['vatRate', 'lateDays', 'stalePriceMonths', 'digestHour', 'companyName', 'companyDetails'];
+const EDITABLE_SETTINGS = ['vatRate', 'lateDays', 'stalePriceMonths', 'digestHour', 'companyName', 'companyDetails',
+  'fleetWeeklyDay', 'fleetMonthlyDay', 'fleetRemindAfter', 'fleetOpenDays', 'fleetDocDays', 'fleetAlerts'];
+const TEXT_SETTINGS = ['companyName', 'companyDetails', 'fleetAlerts'];
 
 function saveSettings_(values, actor) {
   const before = Db.settings();
   EDITABLE_SETTINGS.forEach(k => {
     if (values[k] === undefined) return;
     const v = String(values[k]).trim();
-    if (k !== 'companyName' && k !== 'companyDetails' && !(Number(v) >= 0)) userError_(MSG.missing + k);
+    if (TEXT_SETTINGS.indexOf(k) < 0 && !(Number(v) >= 0)) userError_(MSG.missing + k);
     if (k === 'digestHour' && !(Number(v) >= 0 && Number(v) <= 23)) userError_(MSG.missing + 'שעה');
+    if (k === 'fleetWeeklyDay' && !(Number(v) <= 6)) userError_(MSG.missing + 'יום');
+    if (k === 'fleetMonthlyDay' && !(Number(v) >= 1 && Number(v) <= 28)) userError_(MSG.missing + 'יום בחודש');
+    if (k === 'fleetAlerts' && v) { try { JSON.parse(v); } catch (e) { userError_(MSG.missing + 'התראות'); } }
     Db.setSetting(k, v);
   });
   if (values.digestHour !== undefined && String(values.digestHour) !== String(before.digestHour)) installTriggers_();
   log_(actor, 'update', 'Settings', '', 'הגדרות', before, Db.settings());
   return Db.settings();
+}
+
+// ==================== Fleet.gs ====================
+// צי רכב וכלים: כלים, קריאות מונה, מסמכים, תקלות וטיפולים, טיפולים תקופתיים, תחזוקה שוטפת, מוסכים.
+// אותו קוד רץ בגיליון (Apps Script) ובגרסת Firebase (v2/core.js). תאריכים: 'yyyy-MM-dd'; זמנים: now_().
+
+const FLEET_CATS = { vehicle: 'רכב', equipment: 'כלי הנדסי', trailer: 'נגרר', other: 'אחר' };
+const FLEET_EVENT_TYPES = { fault: 'תקלה', service: 'טיפול', repair: 'תיקון', replace: 'החלפה', check: 'בדיקה' };
+const FLEET_UNITS = { km: 'ק"מ', h: 'שעות' };
+const FLEET_STATUSES = ['active', 'stored', 'sold'];
+// קפיצה חריגה בקריאה: יותר מזה ליום (מינימום יום אחד) – העובד צריך לאשר, והמנהל מקבל התראה
+const FLEET_JUMP_PER_DAY = { h: 14, km: 1000 };
+const FLEET_FIELD_UNDO_DAYS = 7;
+
+// שעון לבדיקות (FLEET_CLOCK.today = 'yyyy-MM-dd'); בשימוש רגיל – היום באזור הזמן של החברה
+const FLEET_CLOCK = { today: '' };
+function fleetToday_() { return FLEET_CLOCK.today || today_(); }
+
+const FLEET_EDITABLE = {
+  Assets: ['name', 'cat', 'maker', 'model', 'year', 'plate', 'serial', 'meter', 'status', 'ownerId', 'track', 'ownership',
+    'garageId', 'tech', 'photoUrl', 'buyDate', 'buyPrice', 'folderUrl', 'note', 'legacyId', 'restriction'],
+  Garages: ['name', 'kind', 'contact', 'phone', 'address', 'note'],
+  Plans: ['assetId', 'name', 'every', 'unit', 'months', 'lastValue', 'lastDate', 'threshold', 'active'],
+  Routine: ['name', 'every', 'hours', 'appliesTo', 'active', 'sort'],
+  DocTypes: ['name', 'appliesTo', 'expires', 'sort'],
+};
+const FLEET_NAMES = { Assets: 'כלי', Garages: 'מוסך', Plans: 'טיפול תקופתי', Routine: 'תחזוקה שוטפת', DocTypes: 'סוג מסמך' };
+
+const FLEET_DEFAULT_DOC_TYPES = [
+  { name: 'רישיון רכב', appliesTo: 'vehicle,equipment,trailer', expires: true },
+  { name: 'ביטוח חובה', appliesTo: 'vehicle,trailer', expires: true },
+  { name: 'ביטוח מקיף', appliesTo: '', expires: true },
+  { name: 'ביטוח צד ג׳', appliesTo: '', expires: true },
+  { name: 'ביטוח שמשות', appliesTo: '', expires: true },
+  { name: 'אישור איתוראן', appliesTo: '', expires: true },
+  { name: 'אחריות', appliesTo: '', expires: true },
+  { name: 'העברת בעלות', appliesTo: '', expires: false },
+  { name: 'מסמך אחר', appliesTo: '', expires: false },
+];
+const FLEET_DEFAULT_ROUTINE = [
+  { name: 'גירוז', every: 7, hours: 50, appliesTo: 'equipment' },
+  { name: 'בדיקת שמנים ומים', every: 7, appliesTo: 'equipment' },
+  { name: 'שטיפה', every: 14, appliesTo: 'equipment' },
+];
+
+// ---------- תאריכים ----------
+
+function dnum_(s) {
+  const m = String(s || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5) : null;
+}
+function dstr_(n) { return new Date(n * 864e5).toISOString().slice(0, 10); }
+function daysBetween_(a, b) { const x = dnum_(a), y = dnum_(b); return x === null || y === null ? null : y - x; }
+function addMonths_(s, m) {
+  const [y, mo, d] = String(s).slice(0, 10).split('-').map(Number);
+  const t = new Date(Date.UTC(y, mo - 1 + m, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(d, last));
+  return t.toISOString().slice(0, 10);
+}
+// זמן לקריאה עם תאריך בלבד: היום = עכשיו (אחרי מה שכבר דווח היום); יום אחר = תחילת אותו יום
+function fleetWhen_(date) {
+  return !date || date === fleetToday_() ? now_() : String(date).slice(0, 10) + 'T00:00:00';
+}
+function isDate_(s) { return dnum_(s) !== null; }
+function fdate_(s) { const p = String(s || '').slice(0, 10).split('-'); return p.length === 3 ? Number(p[2]) + '.' + Number(p[1]) + '.' + p[0].slice(2) : ''; }
+function fnum_(n) { return n === null || n === undefined || n === '' ? '' : String(round2_(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+// ---------- חישובים ----------
+
+// שם לתצוגה: כשיש כמה כלים באותו שם – עם מספר רישוי
+function fleetName_(a, assets) {
+  if (!a) return '';
+  const list = assets || Db.all('Assets', { includeArchived: true });
+  const dup = list.some(x => x.id !== a.id && x.name === a.name);
+  return dup && a.plate ? a.name + ' ' + a.plate : a.name;
+}
+
+function readingTime_(r) { return String(r.clientAt || r.at || ''); }
+
+// כל הקריאות התקפות לפי כלי, מהישנה לחדשה
+function fleetReadings_() {
+  const by = {};
+  Db.all('Readings').forEach(r => { if (!r.undone) (by[r.assetId] = by[r.assetId] || []).push(r); });
+  Object.keys(by).forEach(k => by[k].sort((a, b) => (readingTime_(a) < readingTime_(b) ? -1 : readingTime_(a) > readingTime_(b) ? 1 : 0)));
+  return by;
+}
+// הקריאה האחרונה שיש בה מספר
+function fleetCurrent_(list) {
+  for (let i = (list || []).length - 1; i >= 0; i--) {
+    if (!list[i].noMove && list[i].value !== null && list[i].value !== '') return list[i];
+  }
+  return null;
+}
+
+function fleetRounds_() {
+  const today = fleetToday_();
+  const t = dnum_(today);
+  const wd = Number(Db.setting('fleetWeeklyDay'));
+  const dow = new Date(t * 864e5).getUTCDay();
+  const wStart = dstr_(t - ((dow - wd + 7) % 7));
+  const md = Math.min(28, Math.max(1, Number(Db.setting('fleetMonthlyDay')) || 1));
+  let mStart = today.slice(0, 8) + String(md).padStart(2, '0');
+  if (mStart > today) mStart = addMonths_(mStart, -1);
+  const tracked = Db.all('Assets').filter(a => a.status === 'active' && a.track && a.ownerId && a.meter);
+  return [
+    { id: 'weekly', key: 'weekly:' + wStart, label: 'דיווח שבועי', start: wStart, assetIds: tracked.filter(a => a.cat === 'equipment').map(a => a.id) },
+    { id: 'monthly', key: 'monthly:' + mStart, label: 'דיווח חודשי', start: mStart, assetIds: tracked.filter(a => a.cat !== 'equipment').map(a => a.id) },
+  ];
+}
+// דיווח בסבב: קריאה מסוג דיווח מתחילת הסבב
+function fleetRoundDone_(round, list) {
+  for (let i = (list || []).length - 1; i >= 0; i--) {
+    const r = list[i];
+    if (r.kind === 'report' && readingTime_(r).slice(0, 10) >= round.start) return r;
+  }
+  return null;
+}
+
+function fleetPlanState_(p, cur, today) {
+  if (!p.active) return { known: true, lvl: 'off', txt: 'לא פעיל' };
+  const known = (p.lastValue !== null && p.lastValue !== '') || !!p.lastDate;
+  if (!known) return { known: false, lvl: 'gap', txt: 'טיפול אחרון לא ידוע' };
+  const u = FLEET_UNITS[p.unit] || '';
+  const nextValue = p.lastValue !== null && p.lastValue !== '' && p.every ? round2_(p.lastValue + p.every) : null;
+  const remaining = nextValue !== null && cur !== null ? round2_(nextValue - cur) : null;
+  const nextDate = p.months && p.lastDate ? addMonths_(p.lastDate, p.months) : null;
+  const daysLeft = nextDate ? daysBetween_(today, nextDate) : null;
+  const thr = p.threshold !== null && p.threshold !== '' ? p.threshold : (p.unit === 'h' ? 50 : 500);
+  let lvl = 'ok';
+  if ((remaining !== null && remaining < 0) || (daysLeft !== null && daysLeft < 0)) lvl = 'bad';
+  else if ((remaining !== null && remaining <= thr) || (daysLeft !== null && daysLeft <= 30)) lvl = 'warn';
+  const parts = [];
+  if (remaining !== null) parts.push(remaining < 0 ? 'באיחור ' + fnum_(-remaining) + ' ' + u : 'בעוד ' + fnum_(remaining) + ' ' + u);
+  if (daysLeft !== null) parts.push(daysLeft < 0 ? 'עבר התאריך (' + fdate_(nextDate) + ')' : 'עד ' + fdate_(nextDate));
+  return { known: true, lvl, txt: parts.join(' · '), nextValue, remaining, nextDate, daysLeft };
+}
+
+function fleetRoutineFor_(a, routine) {
+  return routine.filter(r => {
+    if (!r.active) return false;
+    const ap = String(r.appliesTo || '');
+    if (ap === 'all') return true;
+    if (ap === 'equipment' || ap === 'vehicle' || ap === 'trailer') return a.cat === ap;
+    return ap.split(',').map(s => s.trim()).indexOf(a.id) >= 0;
+  });
+}
+// ביצועי תחזוקה לפי כלי (בלי מה שבוטל), מהישן לחדש לפי יום הביצוע
+function fleetMaint_() {
+  const by = {};
+  Db.all('Maint').forEach(m => { if (!m.undone) (by[m.assetId] = by[m.assetId] || []).push(m); });
+  Object.keys(by).forEach(k => by[k].sort((a, b) => (a.doneAt + a.at < b.doneAt + b.at ? -1 : 1)));
+  return by;
+}
+// מתי בוצעה כל פעולה לאחרונה, ואם הגיע הזמן: אחרי every ימים או hours שעות מנוע – המוקדם.
+// אם הכלי לא זז מאז (המונה לא עלה) – לא מגיע. "לא הצלחתי" אחרון נשמר עם הסיבה
+function fleetRoutineState_(a, list, maint, routine, today, people) {
+  const cur = fleetCurrent_(list);
+  return fleetRoutineFor_(a, routine).map(r => {
+    const mine = (maint || []).filter(m => m.routineId === r.id);
+    const done = mine.filter(m => !m.skipped);
+    const last = done[done.length - 1] || null;
+    const skip = mine.filter(m => m.skipped && (!last || m.doneAt >= last.doneAt)).slice(-1)[0] || null;
+    const lastDate = last ? last.doneAt : '';
+    const ago = lastDate ? daysBetween_(lastDate, today) : null;
+    let sinceHours = null;
+    let moved = true;
+    if (last && cur) {
+      // הקריאה בזמן הביצוע: מימים קודמים, או מאותו יום אבל לפני שהביצוע נרשם
+      const atDone = fleetCurrent_((list || []).filter(x => {
+        const d = readingTime_(x).slice(0, 10);
+        return d < lastDate || (d === lastDate && readingTime_(x) < String(last.at));
+      }));
+      if (atDone) { sinceHours = round2_(cur.value - atDone.value); moved = sinceHours > 0; }
+    }
+    const due = !last || (moved && (ago >= r.every || (r.hours > 0 && a.meter === 'h' && sinceHours !== null && sinceHours >= r.hours)));
+    return { id: r.id, name: r.name, every: r.every, hours: r.hours || null, lastDate, ago, sinceHours, due,
+      lastBy: last && people ? people[last.byPersonId] || '' : '',
+      skip: skip ? { at: skip.doneAt, reason: skip.reason, by: people ? people[skip.byPersonId] || '' : '' } : null };
+  });
+}
+
+function fleetDocState_(d, type, today, soonDays) {
+  if (d.notNeeded) return { lvl: 'off', txt: 'לא נדרש' };
+  if (d.hist) return { lvl: 'off', txt: 'היסטורי' };
+  if (!type || !type.expires || !d.to) return { lvl: 'ok', txt: '' };
+  const n = daysBetween_(today, d.to);
+  if (n < 0) return { lvl: 'bad', txt: 'פג ב-' + fdate_(d.to), days: n };
+  if (n <= soonDays) return { lvl: 'warn', txt: 'עוד ' + n + ' ימים', days: n };
+  return { lvl: 'ok', txt: 'עד ' + fdate_(d.to), days: n };
+}
+
+function fleetCurrentDocs_(assetId) {
+  return Db.all('AssetDocs').filter(d => d.assetId === assetId && !d.hist);
+}
+
+// תמונת המצב של כל הצי: מצב כל כלי, הבעיות שלו, הסבבים ורשימת "דורש טיפול" מהדחוף לפחות
+function fleetSummary_() {
+  const today = fleetToday_();
+  const assets = Db.all('Assets').filter(a => a.status !== 'sold');
+  const allAssets = Db.all('Assets', { includeArchived: true });
+  const readings = fleetReadings_();
+  const maint = fleetMaint_();
+  const types = Db.all('DocTypes');
+  const typeById = {};
+  types.forEach(t => { typeById[t.id] = t; });
+  const plans = Db.all('Plans');
+  const routine = Db.all('Routine');
+  const events = Db.all('FleetEvents').filter(e => e.status !== 'closed');
+  const soon = Number(Db.setting('fleetDocDays')) || 30;
+  const remindAfter = Number(Db.setting('fleetRemindAfter')) || 0;
+  const openDays = Number(Db.setting('fleetOpenDays')) || 3;
+  const rounds = fleetRounds_();
+  const people = {};
+  Db.all('People', { includeArchived: true }).forEach(p => { people[p.id] = p.name; });
+  const RANK = { bad: 0, warn: 1, gap: 2 };
+
+  const out = assets.map(a => {
+    const list = readings[a.id] || [];
+    const cur = fleetCurrent_(list);
+    const issues = [];
+    const routineState = fleetRoutineState_(a, list, maint[a.id], routine, today, people);
+    const planStates = plans.filter(p => p.assetId === a.id).map(p => Object.assign({ id: p.id, name: p.name }, fleetPlanState_(p, cur ? cur.value : null, today)));
+    const add = (lvl, code, txt, ref, k) => issues.push({ lvl, code, txt, ref: ref || '', k: k || 0 });
+    events.filter(e => e.assetId === a.id).forEach(e => {
+      const age = daysBetween_(String(e.at).slice(0, 10), today);
+      const next = e.nextAction ? ' · הבא: ' + e.nextAction + (e.nextDue ? ' עד ' + fdate_(e.nextDue) : '') : '';
+      const late = e.nextDue && daysBetween_(e.nextDue, today) > 0;
+      if (e.down) add('bad', 'event', 'מושבת: ' + e.text + next, e.id, 0);
+      else add(age > openDays || late ? 'warn' : 'gap', 'event', (FLEET_EVENT_TYPES[e.type] || 'תקלה') + ': ' + e.text + next, e.id, 5);
+    });
+    if (a.status === 'active') {
+      const docs = fleetCurrentDocs_(a.id);
+      docs.forEach(d => {
+        const s = fleetDocState_(d, typeById[d.typeId], today, soon);
+        const name = (typeById[d.typeId] || {}).name || 'מסמך';
+        if (s.lvl === 'bad') add('bad', 'doc', name + ' פג', d.id, 1);
+        else if (s.lvl === 'warn') add('warn', 'doc', name + ' – ' + s.txt, d.id, 3);
+      });
+      types.filter(t => String(t.appliesTo || '').split(',').indexOf(a.cat) >= 0).forEach(t => {
+        if (!docs.some(d => d.typeId === t.id)) add('bad', 'docMissing', 'חסר ' + t.name, t.id, 2);
+      });
+      plans.filter(p => p.assetId === a.id).forEach(p => {
+        const s = fleetPlanState_(p, cur ? cur.value : null, today);
+        if (s.lvl === 'gap') add('gap', 'planGap', p.name + ': טיפול אחרון לא ידוע', p.id, 9);
+        else if (s.lvl === 'bad') add('bad', 'plan', 'טיפול באיחור – ' + s.txt, p.id, 1);
+        else if (s.lvl === 'warn') add('warn', 'plan', 'טיפול ' + s.txt, p.id, 4);
+      });
+      rounds.forEach(r => {
+        if (r.assetIds.indexOf(a.id) >= 0 && daysBetween_(r.start, today) >= remindAfter && !fleetRoundDone_(r, list)) {
+          add('warn', 'notReported', 'לא דווח (' + r.label + ')', a.ownerId, 6);
+        }
+      });
+      routineState.forEach(rs => {
+        if (rs.due && rs.lastDate && rs.ago >= rs.every * 2) {
+          add('warn', 'routine', rs.name + ' – לפני ' + rs.ago + ' ימים' + (rs.skip && rs.skip.reason ? ' (' + rs.skip.reason + ')' : ''), rs.id, 7);
+        }
+      });
+    }
+    issues.sort((x, y) => RANK[x.lvl] - RANK[y.lvl] || x.k - y.k);
+    issues.forEach(i => { delete i.k; });
+    const status = a.status === 'stored' ? 'stored' : events.some(e => e.assetId === a.id && e.down) ? 'down' : 'active';
+    const top = issues.find(i => i.lvl !== 'gap');
+    return { id: a.id, name: fleetName_(a, allAssets), status, lvl: status === 'stored' ? 'off' : top ? top.lvl : 'ok',
+      reading: cur ? cur.value : null, readAt: cur ? readingTime_(cur).slice(0, 10) : '', issues,
+      restriction: a.restriction || '', openEvents: events.filter(e => e.assetId === a.id).length,
+      routine: routineState, plans: planStates };
+  });
+
+  const todo = [];
+  out.forEach(s => {
+    s.issues.forEach(i => {
+      todo.push({ lvl: i.lvl, code: i.code, txt: i.txt, ref: i.ref, assetId: s.id, assetName: s.name,
+        who: i.code === 'notReported' ? people[i.ref] || '' : '' });
+    });
+  });
+  todo.sort((x, y) => RANK[x.lvl] - RANK[y.lvl]);
+
+  const roundsOut = rounds.map(r => {
+    const done = {};
+    r.assetIds.forEach(id => {
+      const x = fleetRoundDone_(r, readings[id]);
+      if (x) done[id] = { id: x.id, value: x.value, noMove: x.noMove, by: x.byPersonId, at: readingTime_(x) };
+    });
+    return Object.assign({}, r, { done });
+  });
+  return { today, assets: out, todo, rounds: roundsOut };
+}
+
+// ---------- שטח ----------
+
+// מה העובד צריך בלשונית הצי
+function fleetField_(me) {
+  const today = fleetToday_();
+  const sum = fleetSummary_();
+  const readings = fleetReadings_();
+  const maint = fleetMaint_();
+  const routine = Db.all('Routine');
+  const types = {};
+  Db.all('DocTypes', { includeArchived: true }).forEach(t => { types[t.id] = t; });
+  const plans = Db.all('Plans');
+  const people = {};
+  Db.all('People', { includeArchived: true }).forEach(p => { people[p.id] = p.name; });
+  const all = Db.all('Assets').filter(a => a.status !== 'sold');
+  const mine = all.filter(a => a.ownerId === me.id).map(a => a.id);
+  const bySum = {};
+  sum.assets.forEach(s => { bySum[s.id] = s; });
+  const rnames = {};
+  routine.forEach(r => { rnames[r.id] = r.name; });
+  // כל כלי עם כרטיס מלא: גם עובד מחליף יכול לדווח על כלי של מישהו אחר
+  const assets = all.map(a => {
+    const s = bySum[a.id] || {};
+    const cur = fleetCurrent_(readings[a.id]);
+    const p = plans.find(x => x.assetId === a.id && x.active);
+    // פעולות אחרונות: "גירוז · אתמול · אלון"
+    const recent = [];
+    (maint[a.id] || []).forEach(m => recent.push({ at: m.doneAt, txt: (m.skipped ? 'לא בוצע: ' : '') + (rnames[m.routineId] || 'תחזוקה') + (m.skipped && m.reason ? ' – ' + m.reason : ''), by: people[m.byPersonId] || '' }));
+    (readings[a.id] || []).forEach(r => recent.push({ at: readingTime_(r).slice(0, 10), txt: r.noMove ? 'לא זז' : fnum_(r.value) + ' ' + (FLEET_UNITS[a.meter] || ''), by: people[r.byPersonId] || '', readingId: r.id, mine: r.byPersonId === me.id }));
+    recent.sort((x, y) => (x.at < y.at ? 1 : -1));
+    return { id: a.id, name: s.name || a.name, cat: a.cat, plate: a.plate, meter: a.meter, ownerId: a.ownerId,
+      status: s.status, lvl: s.lvl, reading: s.reading, readAt: s.readAt, restriction: a.restriction || '',
+      model: a.model, year: a.year, tech: a.tech, garageId: a.garageId,
+      plan: p ? Object.assign({ name: p.name }, fleetPlanState_(p, cur ? cur.value : null, today)) : null,
+      routine: fleetRoutineState_(a, readings[a.id], maint[a.id], routine, today, people),
+      docs: fleetCurrentDocs_(a.id).filter(d => !d.notNeeded).map(d => ({ id: d.id, type: (types[d.typeId] || {}).name || '',
+        number: d.number, company: d.company, to: d.to, url: d.url })),
+      recent: recent.slice(0, 6) };
+  });
+  const rounds = sum.rounds.map(r => {
+    const ids = r.assetIds.filter(id => mine.indexOf(id) >= 0);
+    const done = {};
+    ids.forEach(id => { if (r.done[id]) done[id] = r.done[id]; });
+    return { id: r.id, key: r.key, label: r.label, start: r.start, assetIds: ids, done };
+  }).filter(r => r.assetIds.length);
+  // תקלות: כל הפתוחות (התקלה שייכת לכלי – כל אחד יכול לעדכן), וסגורות מהחודש האחרון. "שלי" = דיווחתי או הכלי באחריותי
+  const notes = {};
+  Db.all('EventNotes').forEach(n => { (notes[n.eventId] = notes[n.eventId] || []).push(n); });
+  // צילומים שעלו מהטלפון (Docs לפי המפתח של הדיווח)
+  const pics = {};
+  Db.all('Docs').forEach(d => { if (d.clientKey && d.url) (pics[d.clientKey] = pics[d.clientKey] || []).push(d.url); });
+  const events = Db.all('FleetEvents').filter(e => e.status !== 'closed' || daysBetween_(String(e.doneAt || e.at).slice(0, 10), today) <= 30)
+    .map(e => ({ id: e.id, number: e.number, assetId: e.assetId, type: e.type, at: e.at, text: e.text, down: e.down, status: e.status,
+      by: people[e.byPersonId] || '', photoUrls: e.photoUrls, nextAction: e.nextAction, nextDue: e.nextDue, doneAt: e.doneAt, done: e.done,
+      invoiceUrl: e.invoiceUrl, mine: e.byPersonId === me.id || mine.indexOf(e.assetId) >= 0,
+      photos: (pics[e.clientKey] || []).concat(String(e.photoUrls || '').split(' ').filter(Boolean)),
+      notes: (notes[e.id] || []).map(n => ({ at: n.at, kind: n.kind, text: n.text, down: n.down, by: people[n.byPersonId] || '',
+        photos: (pics[n.clientKey] || []).concat(String(n.photoUrls || '').split(' ').filter(Boolean)) })) }));
+  const garages = Db.all('Garages').map(g => ({ id: g.id, name: g.name, kind: g.kind, phone: g.phone }));
+  return { today, mine, assets, rounds, events, garages, people };
+}
+
+function fleetSubmitBatch_(items, me) {
+  const results = (items || []).slice(0, 50).map(inp => {
+    try {
+      return Object.assign({ ok: true, clientKey: inp.clientKey }, fleetSubmitOne_(inp, me));
+    } catch (err) {
+      if (!err.userMessage) console.error('field.fleet.submit', err && err.stack || err);
+      return { ok: false, clientKey: inp.clientKey, error: err.userMessage || MSG.generic, code: err.code || '' };
+    }
+  });
+  return { results };
+}
+
+function fleetAsset_(id) {
+  const a = Db.byId('Assets', id);
+  if (!a || a.archived || a.status === 'sold') userError_(MSG.missing + 'כלי');
+  return a;
+}
+
+// בדיקת קריאה: לא נמוכה מהקודמת; קפיצה חריגה – רק באישור
+function fleetCheckValue_(a, value, confirmJump, whenDate) {
+  if (!a.meter) userError_('לכלי הזה לא מדווחים קריאה');
+  if (!(typeof value === 'number' && isFinite(value) && value >= 0)) userError_(MSG.missing + 'קריאה');
+  const cur = fleetCurrent_(fleetReadings_()[a.id]);
+  if (!cur) return '';
+  if (value < cur.value) userError_('נמוך מהקריאה הקודמת ({prev})', { prev: fnum_(cur.value) });
+  const days = Math.max(1, daysBetween_(readingTime_(cur).slice(0, 10), whenDate) || 0);
+  const limit = (FLEET_JUMP_PER_DAY[a.meter] || 1e9) * days;
+  if (value - cur.value > limit) {
+    if (!confirmJump) {
+      const e = new Error('');
+      e.userMessage = fill_('קפיצה גדולה: +{d} {u} מאז {at}. נכון?', { d: fnum_(value - cur.value), u: FLEET_UNITS[a.meter], at: fdate_(readingTime_(cur)) });
+      e.code = 'JUMP';
+      throw e;
+    }
+    return 'jump';
+  }
+  return '';
+}
+
+function fleetNextEventNumber_() {
+  return Db.all('FleetEvents', { includeArchived: true }).reduce((m, e) => Math.max(m, Number(e.number) || 0), 0) + 1;
+}
+
+function fleetNewFault_(a, f, me, clientKey, reading) {
+  const text = String(f.text || '').trim().slice(0, 500);
+  if (!text) userError_('כתוב מה קרה');
+  if (typeof f.down !== 'boolean') userError_('סמן אם הכלי יכול לעבוד');
+  return Db.insert('FleetEvents', {
+    number: fleetNextEventNumber_(), assetId: a.id, type: 'fault', at: now_(), clientKey: clientKey || '', text, down: f.down,
+    status: 'open', reading: reading === undefined ? null : reading, byPersonId: me.id,
+    photoUrls: (f.photoUrls || []).slice(0, 10).join(' '),
+  });
+}
+
+// דיווח מהשטח. kind: report (קריאה בסבב, אולי עם תקלה) | fault (תקלה בכל רגע, קריאה לא חובה)
+function fleetSubmitOne_(inp, me) {
+  const clientKey = String(inp.clientKey || '');
+  if (!clientKey) userError_(MSG.generic);
+  const dupR = Db.all('Readings', { includeArchived: true }).find(r => r.clientKey === clientKey);
+  if (dupR) return { id: dupR.id, duplicate: true };
+  const dupE = Db.all('FleetEvents', { includeArchived: true }).find(e => e.clientKey === clientKey);
+  if (dupE) return { eventId: dupE.id, duplicate: true };
+  const dupN = Db.all('EventNotes').find(n => n.clientKey === clientKey);
+  if (dupN) return { noteId: dupN.id, duplicate: true };
+  const dupM = Db.all('Maint', { includeArchived: true }).find(m => m.clientKey === clientKey);
+  if (dupM) return { maintId: dupM.id, duplicate: true };
+  const clientAt = String(inp.clientAt || now_());
+  const day = clientAt.slice(0, 10);
+
+  if (['note', 'close', 'reopen', 'invoice'].indexOf(inp.kind) >= 0) return fleetEventNote_(inp, me, clientKey);
+  if (inp.kind === 'fix') return fleetFixReading_(inp.readingId, inp.value, me, false);
+  const a = fleetAsset_(inp.assetId);
+
+  // תחזוקה שוטפת בכל רגע, בתאריך הביצוע (ברירת מחדל היום). אפשר יחד עם "לא זז"
+  if (inp.kind === 'maint') {
+    const ids = fleetMaintRows_(a, inp, me, clientKey, day);
+    let r = null;
+    if (inp.noMove) {
+      r = Db.insert('Readings', { assetId: a.id, at: now_(), clientAt, clientKey: clientKey + ':r', noMove: true, kind: 'report', byPersonId: me.id, round: String(inp.round || '') });
+    }
+    return { maintIds: ids, id: r ? r.id : '' };
+  }
+
+  if (inp.kind === 'fault') {
+    let reading;
+    let flags = '';
+    if (inp.value !== undefined && inp.value !== null && inp.value !== '') {
+      reading = Number(inp.value);
+      flags = fleetCheckValue_(a, reading, inp.confirmJump, day);
+    }
+    const ev = fleetNewFault_(a, inp.fault || inp, me, clientKey, reading);
+    if (reading !== undefined) {
+      Db.insert('Readings', { assetId: a.id, at: now_(), clientAt, clientKey: clientKey + ':r', value: reading, kind: 'fault',
+        byPersonId: me.id, eventId: ev.id, flags });
+    }
+    return { eventId: ev.id };
+  }
+
+  const noMove = !!inp.noMove;
+  let value = null;
+  let flags = '';
+  if (!noMove) {
+    value = Number(inp.value);
+    if (inp.value === '' || inp.value === null || inp.value === undefined) userError_('כתוב קריאה, או "לא זז"');
+    // דיווח חוזר באותו יום מחליף את הקודם – בודקים מול מה שהיה לפניו
+    flags = fleetCheckValueExcludingDay_(a, value, inp.confirmJump, day, me);
+  }
+  // דיווח חוזר לאותו כלי באותו יום מחליף את הקודם
+  Db.all('Readings').filter(r => r.assetId === a.id && r.kind === 'report' && !r.undone && readingTime_(r).slice(0, 10) === day)
+    .forEach(r => Db.update('Readings', r.id, { undone: true, note: 'הוחלף בדיווח חדש' }));
+  let ev = null;
+  if (inp.fault && String(inp.fault.text || '').trim()) ev = fleetNewFault_(a, inp.fault, me, clientKey + ':f', noMove ? null : value);
+  const r = Db.insert('Readings', { assetId: a.id, at: now_(), clientAt, clientKey, value: noMove ? null : value, noMove,
+    kind: 'report', byPersonId: me.id, round: String(inp.round || ''), eventId: ev ? ev.id : '', flags });
+  // תחזוקה שסומנה באותו דיווח – רשומה נפרדת (ביטול הקריאה לא מבטל אותה)
+  const maintIds = (inp.routineIds || []).length ? fleetMaintRows_(a, inp, me, clientKey + ':m', day) : [];
+  return { id: r.id, eventId: ev ? ev.id : '', maintIds };
+}
+
+function fleetMaintRows_(a, inp, me, clientKey, day) {
+  const ids = (inp.routineIds || []).filter(id => Db.byId('Routine', id));
+  if (!ids.length) userError_(MSG.missing + 'פעולה');
+  const doneAt = inp.doneAt ? String(inp.doneAt).slice(0, 10) : day;
+  if (!isDate_(doneAt) || doneAt > fleetToday_()) userError_(MSG.missing + 'תאריך');
+  if (inp.skipped && !String(inp.reason || '').trim()) userError_('כתוב למה לא הצלחת');
+  return ids.map((rid, i) => Db.insert('Maint', { assetId: a.id, routineId: rid, doneAt, at: now_(), clientKey: clientKey + (i ? ':' + i : ''),
+    byPersonId: me.id, skipped: !!inp.skipped, reason: String(inp.reason || '').trim().slice(0, 200), note: String(inp.note || '').slice(0, 300) }).id);
+}
+
+// עדכון על תקלה (מהשטח או מהמשרד): update = מה השתנה (+ מצב הכלי אם השתנה), close = נסגרה במקום,
+// reopen = הבעיה חזרה, invoice = חשבונית / עלות (גם אחרי סגירה)
+function fleetEventNote_(inp, me, clientKey) {
+  const ev = Db.byId('FleetEvents', inp.eventId);
+  if (!ev || ev.archived) userError_(MSG.conflict);
+  const kind = inp.kind === 'note' ? 'update' : inp.kind;
+  const text = String(inp.text || '').trim().slice(0, 1000);
+  const photos = (inp.photoUrls || []).slice(0, 10).join(' ');
+  if (kind === 'update' && !text && !photos && typeof inp.down !== 'boolean') userError_('כתוב מה השתנה');
+  if (kind === 'close' && !text) userError_('כתוב מה נעשה');
+  if (kind === 'reopen' && !text) userError_('כתוב מה קרה');
+  if (kind === 'invoice' && !inp.invoiceUrl && !(Number(inp.cost) > 0)) userError_(MSG.missing + 'חשבונית');
+  if ((kind === 'update' || kind === 'close') && ev.status === 'closed') userError_('התקלה כבר נסגרה. אפשר לפתוח אותה מחדש.');
+  if (kind === 'reopen' && ev.status !== 'closed') userError_(MSG.conflict);
+  const cost = inp.cost !== undefined && inp.cost !== '' && inp.cost !== null ? Number(inp.cost) : null;
+  if (cost !== null && !(cost >= 0)) userError_(MSG.missing + 'עלות');
+  const down = typeof inp.down === 'boolean' && inp.down !== ev.down ? inp.down : null;
+  const n = Db.insert('EventNotes', { eventId: ev.id, at: now_(), clientKey, byPersonId: me.id, kind, text, photoUrls: photos,
+    down: down === null ? '' : down ? 'TRUE' : 'FALSE', cost, invoiceUrl: String(inp.invoiceUrl || '') });
+  const patch = {};
+  if (down !== null) patch.down = down;
+  if (kind === 'close') Object.assign(patch, { status: 'closed', doneAt: fleetToday_(), done: text, closedBy: me.id, down: false });
+  if (kind === 'reopen') Object.assign(patch, { status: 'open', doneAt: '', closedBy: '', down: typeof inp.down === 'boolean' ? inp.down : ev.down });
+  if (inp.invoiceUrl) patch.invoiceUrl = String(inp.invoiceUrl);
+  if (cost !== null) patch.cost = round2_((Number(ev.cost) || 0) + cost);
+  if (Object.keys(patch).length) Db.update('FleetEvents', ev.id, patch);
+  return { noteId: n.id, eventId: ev.id };
+}
+
+// תיקון קריאה שהוקלדה בטעות: רק המספר משתנה (התקלה והתחזוקה נשארים). חייב להתאים לקריאות שלפני ואחרי
+function fleetFixReading_(id, value, me, isAdmin) {
+  const r = Db.byId('Readings', id);
+  if (!r || r.undone || r.noMove) userError_(MSG.conflict);
+  const a = Db.byId('Assets', r.assetId) || {};
+  if (!isAdmin) {
+    if (r.byPersonId !== me.id && a.ownerId !== me.id) userError_('אפשר לתקן רק דיווח שלך');
+    if (daysBetween_(readingTime_(r).slice(0, 10), fleetToday_()) > FLEET_FIELD_UNDO_DAYS) userError_(MSG.undoExpired);
+  }
+  const v = Number(value);
+  if (value === '' || value === null || value === undefined || !(v >= 0)) userError_(MSG.missing + 'קריאה');
+  const list = (fleetReadings_()[r.assetId] || []).filter(x => !x.noMove && x.value !== null && x.value !== '');
+  const i = list.findIndex(x => x.id === id);
+  const prev = list[i - 1];
+  const next = list[i + 1];
+  if (prev && v < prev.value) userError_('נמוך מהקריאה שלפני ({prev})', { prev: fnum_(prev.value) });
+  if (next && v > next.value) userError_('גבוה מהקריאה שאחרי ({next})', { next: fnum_(next.value) });
+  const old = r.value;
+  Db.update('Readings', id, { value: v, flags: 'fixed', note: 'תוקן מ-' + fnum_(old) + ' (' + me.name + ')' });
+  if (isAdmin) log_(me, 'update', 'Readings', id, 'תיקון קריאה: ' + fleetName_(a) + ' ' + fnum_(old) + ' → ' + fnum_(v));
+  return { id };
+}
+
+// כמו fleetCheckValue_, אבל בלי הדיווחים של אותו יום (שיוחלפו)
+function fleetCheckValueExcludingDay_(a, value, confirmJump, day) {
+  const sameDay = Db.all('Readings').filter(r => r.assetId === a.id && r.kind === 'report' && !r.undone && readingTime_(r).slice(0, 10) === day);
+  sameDay.forEach(r => { r.undone = true; });
+  try {
+    return fleetCheckValue_(a, value, confirmJump, day);
+  } finally {
+    sameDay.forEach(r => { r.undone = false; });
+  }
+}
+
+// ביטול דיווח: מי שדיווח, או האחראי על הכלי, עד שבוע אחורה. מנהל – תמיד
+function fleetUndo_(id, me, isAdmin) {
+  const r = Db.byId('Readings', id);
+  if (!r || r.undone) userError_(MSG.conflict);
+  const a = Db.byId('Assets', r.assetId) || {};
+  if (!isAdmin) {
+    if (r.byPersonId !== me.id && a.ownerId !== me.id) userError_('אפשר לבטל רק דיווח שלך');
+    if (daysBetween_(readingTime_(r).slice(0, 10), fleetToday_()) > FLEET_FIELD_UNDO_DAYS) userError_(MSG.undoExpired);
+  }
+  Db.update('Readings', id, { undone: true, note: (isAdmin ? 'בוטל ע"י מנהל' : 'בוטל') });
+  if (r.eventId) {
+    const ev = Db.byId('FleetEvents', r.eventId);
+    if (ev && ev.status === 'open' && r.kind === 'report') Db.update('FleetEvents', ev.id, { archived: true, note: 'בוטל עם הדיווח' });
+  }
+  if (isAdmin) log_(me, 'undo', 'Readings', id, 'ביטול דיווח: ' + fleetName_(a));
+  return { id };
+}
+
+// ---------- מנהל ----------
+
+function fleetInit_(actor) {
+  let n = 0;
+  if (!Db.all('DocTypes', { includeArchived: true }).length) {
+    Db.insertMany('DocTypes', FLEET_DEFAULT_DOC_TYPES.map((t, i) => Object.assign({ sort: (i + 1) * 10 }, t)));
+    n++;
+  }
+  if (!Db.all('Routine', { includeArchived: true }).length) {
+    Db.insertMany('Routine', FLEET_DEFAULT_ROUTINE.map((r, i) => Object.assign({ active: true, sort: (i + 1) * 10 }, r)));
+    n++;
+  }
+  if (n) log_(actor, 'create', 'Fleet', '', 'הקמת רשימות הצי');
+  return { created: n };
+}
+
+function fleetSave_(entity, rec, actor) {
+  const allowed = FLEET_EDITABLE[entity];
+  if (!allowed) userError_(MSG.missing + 'רשימה');
+  const data = {};
+  allowed.forEach(k => { if (rec[k] !== undefined) data[k] = typeof rec[k] === 'string' ? rec[k].trim() : rec[k]; });
+  const existing = rec.id ? Db.byId(entity, rec.id) : null;
+  if (rec.id && !existing) userError_(MSG.conflict);
+  const v = k => (data[k] !== undefined ? data[k] : existing ? existing[k] : undefined);
+  const name = v('name');
+  if (!name) userError_(MSG.missing + 'שם');
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const others = Db.all(entity).filter(o => !existing || o.id !== existing.id);
+  const num = k => { if (data[k] !== undefined && data[k] !== '' && data[k] !== null && !(Number(data[k]) >= 0)) userError_(MSG.missing + k); };
+
+  if (entity === 'Assets') {
+    if (!FLEET_CATS[v('cat')]) userError_(MSG.missing + 'סוג');
+    if (['km', 'h', ''].indexOf(v('meter') || '') < 0) userError_(MSG.missing + 'מדד');
+    if (data.status !== undefined && FLEET_STATUSES.indexOf(data.status) < 0) userError_(MSG.missing + 'מצב');
+    if (v('ownerId') && !Db.byId('People', v('ownerId'))) userError_(MSG.missing + 'אחראי');
+    if (v('garageId') && !Db.byId('Garages', v('garageId'))) userError_(MSG.missing + 'מוסך');
+    ['year', 'buyPrice'].forEach(num);
+    if (others.some(o => same(o.name, name) && same(o.plate, v('plate')))) userError_('כבר יש כלי בשם "{name}" עם אותו מספר רישוי', { name });
+    if (!existing) {
+      data.createdAt = now_();
+      if (!data.status) data.status = 'active';
+      if (data.track === undefined) data.track = !!data.meter;
+    }
+    if (data.restriction !== undefined && data.restriction !== (existing ? existing.restriction : '')) {
+      data.restrictionAt = data.restriction ? now_() : '';
+      data.restrictionBy = data.restriction ? actor.id : '';
+    }
+  } else if (entity === 'Plans') {
+    if (!Db.byId('Assets', v('assetId'))) userError_(MSG.missing + 'כלי');
+    if (['km', 'h', ''].indexOf(v('unit') || '') < 0) userError_(MSG.missing + 'מדד');
+    ['every', 'months', 'lastValue', 'threshold'].forEach(num);
+    if (!(Number(v('every')) > 0) && !(Number(v('months')) > 0)) userError_(MSG.missing + 'כל כמה');
+    if (v('lastDate') && !isDate_(v('lastDate'))) userError_(MSG.missing + 'תאריך');
+    if (!existing && data.active === undefined) data.active = true;
+  } else if (entity === 'Routine') {
+    if (!(Number(v('every')) > 0)) userError_(MSG.missing + 'כל כמה ימים');
+    if (!v('appliesTo')) userError_(MSG.missing + 'חל על');
+    if (others.some(o => same(o.name, name))) userError_(MSG.duplicateName, { name });
+    if (!existing && data.active === undefined) data.active = true;
+  } else {
+    if (others.some(o => same(o.name, name))) userError_(MSG.duplicateName, { name });
+  }
+
+  if (existing) {
+    const before = strip_(existing);
+    const after = Db.update(entity, existing.id, data);
+    log_(actor, 'update', entity, existing.id, FLEET_NAMES[entity] + ': ' + fleetLogName_(entity, after), before, strip_(after));
+    return after;
+  }
+  const created = Db.insert(entity, data);
+  log_(actor, 'create', entity, created.id, FLEET_NAMES[entity] + ': ' + fleetLogName_(entity, created), null, strip_(created));
+  return created;
+}
+
+function fleetLogName_(entity, o) {
+  if (entity === 'Assets') return fleetName_(o);
+  if (entity === 'Plans') return o.name + ' · ' + fleetName_(Db.byId('Assets', o.assetId));
+  return o.name;
+}
+
+function fleetArchive_(entity, id, actor, archive) {
+  const rec = Db.byId(entity, id);
+  if (!rec) userError_(MSG.conflict);
+  if (archive && entity === 'Garages' && Db.all('Assets').some(a => a.garageId === id)) {
+    userError_('המוסך מוגדר כמוסך קבוע של כלים. קודם צריך להחליף להם מוסך.');
+  }
+  Db.update(entity, id, { archived: !!archive });
+  log_(actor, archive ? 'archive' : 'restore', entity, id, FLEET_NAMES[entity] + ': ' + fleetLogName_(entity, rec));
+  return archive ? { archived: [id] } : Db.byId(entity, id);
+}
+
+// מסמך: חדש / חידוש (הקודם מאותו סוג עובר להיסטוריה) / עדכון / "לא נדרש לכלי הזה"
+function fleetSaveDoc_(d, actor) {
+  const existing = d.id ? Db.byId('AssetDocs', d.id) : null;
+  if (d.id && !existing) userError_(MSG.conflict);
+  const assetId = existing ? existing.assetId : d.assetId;
+  const typeId = existing ? existing.typeId : d.typeId;
+  const a = Db.byId('Assets', assetId);
+  if (!a) userError_(MSG.missing + 'כלי');
+  const type = Db.byId('DocTypes', typeId);
+  if (!type) userError_(MSG.missing + 'סוג מסמך');
+  const data = {};
+  ['number', 'company', 'from', 'to', 'cost', 'url', 'note', 'notNeeded', 'renewBy'].forEach(k => {
+    if (d[k] !== undefined) data[k] = typeof d[k] === 'string' ? d[k].trim() : d[k];
+  });
+  const val = k => (data[k] !== undefined ? data[k] : existing ? existing[k] : '');
+  ['from', 'to'].forEach(k => { if (val(k) && !isDate_(val(k))) userError_(MSG.missing + 'תאריך'); });
+  if (type.expires && !val('notNeeded') && !val('to')) userError_(MSG.missing + 'עד מתי');
+  if (val('from') && val('to') && val('to') < val('from')) userError_('"עד" לפני "מתאריך"');
+  if (data.cost !== undefined && data.cost !== '' && data.cost !== null && !(Number(data.cost) >= 0)) userError_(MSG.missing + 'עלות');
+  const label = type.name + ' · ' + fleetName_(a);
+  if (existing) {
+    const after = Db.update('AssetDocs', existing.id, data);
+    log_(actor, 'update', 'AssetDocs', existing.id, 'מסמך: ' + label, strip_(existing), strip_(after));
+    return after;
+  }
+  Db.all('AssetDocs').filter(x => x.assetId === assetId && x.typeId === typeId && !x.hist)
+    .forEach(x => Db.update('AssetDocs', x.id, { hist: true }));
+  const created = Db.insert('AssetDocs', Object.assign(data, { assetId, typeId, byPersonId: actor.id, createdAt: now_() }));
+  log_(actor, 'create', 'AssetDocs', created.id, (data.notNeeded ? 'לא נדרש: ' : 'מסמך: ') + label + (data.to ? ' עד ' + fdate_(data.to) : ''), null, strip_(created));
+  return created;
+}
+
+// אירוע מהמשרד: רישום ישיר (טיפול / תיקון / החלפה / בדיקה / תקלה), "בטיפול", סגירה, עדכון
+function fleetSaveEvent_(ev, actor) {
+  const existing = ev.id ? Db.byId('FleetEvents', ev.id) : null;
+  if (ev.id && !existing) userError_(MSG.conflict);
+  const data = {};
+  ['type', 'text', 'down', 'status', 'garageId', 'plannedAt', 'doneAt', 'done', 'reading', 'cost', 'invoiceUrl', 'planId', 'note', 'photoUrls',
+    'nextAction', 'nextBy', 'nextDue']
+    .forEach(k => { if (ev[k] !== undefined) data[k] = typeof ev[k] === 'string' ? ev[k].trim() : ev[k]; });
+  const val = k => (data[k] !== undefined ? data[k] : existing ? existing[k] : '');
+  const a = Db.byId('Assets', existing ? existing.assetId : ev.assetId);
+  if (!a) userError_(MSG.missing + 'כלי');
+  if (!FLEET_EVENT_TYPES[val('type')]) userError_(MSG.missing + 'סוג');
+  if (['open', 'work', 'closed'].indexOf(val('status')) < 0) userError_(MSG.missing + 'מצב');
+  if (val('garageId') && !Db.byId('Garages', val('garageId'))) userError_(MSG.missing + 'מוסך');
+  ['plannedAt', 'doneAt', 'nextDue'].forEach(k => { if (val(k) && !isDate_(val(k))) userError_(MSG.missing + 'תאריך'); });
+  ['reading', 'cost'].forEach(k => { if (data[k] !== undefined && data[k] !== '' && data[k] !== null && !(Number(data[k]) >= 0)) userError_(MSG.missing + k); });
+  if (!val('text')) data.text = FLEET_EVENT_TYPES[val('type')];
+  const closing = val('status') === 'closed' && (!existing || existing.status !== 'closed');
+  if (closing && !val('doneAt')) data.doneAt = fleetToday_();
+  if (closing) Object.assign(data, { closedBy: actor.id, down: false });
+  if (existing && existing.status === 'closed' && val('status') !== 'closed') Object.assign(data, { doneAt: '', closedBy: '' });
+
+  let row;
+  if (existing) {
+    row = Db.update('FleetEvents', existing.id, data);
+  } else {
+    const at = ev.at && isDate_(ev.at) ? String(ev.at).slice(0, 10) + 'T12:00:00' : now_();
+    row = Db.insert('FleetEvents', Object.assign(data, { number: fleetNextEventNumber_(), assetId: a.id, at, byPersonId: actor.id }));
+  }
+  // קריאה מהטיפול/הסגירה נכנסת לקריאות (בתאריך הביצוע)
+  const reading = data.reading;
+  if (closing && reading !== undefined && reading !== '' && reading !== null && a.meter) {
+    const when = fleetWhen_(val('doneAt'));
+    Db.insert('Readings', { assetId: a.id, at: now_(), clientAt: when, value: Number(reading), kind: 'service', byPersonId: actor.id, eventId: row.id });
+  }
+  // טיפול שנסגר מעדכן את הטיפול התקופתי
+  if (closing && row.type === 'service') {
+    const plan = (row.planId && Db.byId('Plans', row.planId)) || Db.all('Plans').find(p => p.assetId === a.id && p.active);
+    if (plan) {
+      const done = val('doneAt');
+      if (!plan.lastDate || done >= plan.lastDate) {
+        const cur = fleetCurrent_(fleetReadings_()[a.id]);
+        const v = reading !== undefined && reading !== '' && reading !== null ? Number(reading) : (plan.unit && cur ? cur.value : null);
+        Db.update('Plans', plan.id, { lastDate: done, lastValue: v });
+        if (!row.planId) Db.update('FleetEvents', row.id, { planId: plan.id });
+      }
+    }
+  }
+  const verb = !existing ? 'create' : closing ? 'close' : 'update';
+  log_(actor, verb, 'FleetEvents', row.id, (closing ? 'נסגר: ' : existing ? 'עדכון: ' : 'נרשם: ') + FLEET_EVENT_TYPES[row.type] + ' · ' + fleetName_(a) + ' · ' + row.text +
+    (row.cost ? ' · ₪' + fnum_(row.cost) : ''), existing ? strip_(existing) : null, strip_(row));
+  return row;
+}
+
+// קריאה מהמשרד (תיקון / השלמה). מותר גם נמוכה מהקודמת – מסומנת "תיקון"
+function fleetAdminReading_(r, actor) {
+  const a = Db.byId('Assets', r.assetId);
+  if (!a || !a.meter) userError_(MSG.missing + 'כלי');
+  const value = Number(r.value);
+  if (r.value === '' || r.value === null || r.value === undefined || !(value >= 0)) userError_(MSG.missing + 'קריאה');
+  const date = r.date && isDate_(r.date) ? r.date : fleetToday_();
+  const cur = fleetCurrent_(fleetReadings_()[a.id]);
+  const row = Db.insert('Readings', { assetId: a.id, at: now_(), clientAt: fleetWhen_(date), value, kind: 'admin', byPersonId: actor.id,
+    flags: cur && value < cur.value ? 'fix' : '', note: String(r.note || '').slice(0, 200) });
+  log_(actor, 'create', 'Readings', row.id, 'קריאה: ' + fleetName_(a) + ' · ' + fnum_(value) + ' ' + FLEET_UNITS[a.meter]);
+  return row;
 }
 
 // ==================== Api.gs ====================
@@ -1497,6 +2300,21 @@ const FIELD_ACTIONS = {
     bumpVersion_();
     return out;
   },
+  // צי: קריאות מונה ותקלות (כל אחד בנפרד, כמו field.submit)
+  'field.fleet.submit': (req, me) => {
+    const out = withLock_(() => fleetSubmitBatch_(req.items || [], me));
+    if (out.results.some(r => r.ok && !r.duplicate)) bumpVersion_();
+    if (req.withBoot) {
+      Model.reset();
+      out.boot = fieldBootstrap_(me);
+    }
+    return out;
+  },
+  'field.fleet.undo': (req, me) => {
+    const out = withLock_(() => fleetUndo_(req.id, me, false));
+    bumpVersion_();
+    return out;
+  },
 };
 
 const ADMIN_ACTIONS = {
@@ -1528,6 +2346,28 @@ const ADMIN_ACTIONS = {
   'admin.person.newToken': (req, me) => strip_(newPersonToken_(req.id, me)),
   'admin.settings.save': (req, me) => saveSettings_(req.values || {}, me),
   'admin.backup.now': () => backupNow_(),
+  // צי
+  'admin.fleet.init': (req, me) => fleetInit_(me),
+  'admin.fleet.save': (req, me) => strip_(fleetSave_(req.entity, req.record || {}, me)),
+  'admin.fleet.doc': (req, me) => strip_(fleetSaveDoc_(req.doc || {}, me)),
+  'admin.fleet.event': (req, me) => strip_(fleetSaveEvent_(req.event || {}, me)),
+  'admin.fleet.reading': (req, me) => strip_(fleetAdminReading_(req.reading || {}, me)),
+  'admin.fleet.reading.undo': (req, me) => fleetUndo_(req.id, me, true),
+  'admin.fleet.reading.fix': (req, me) => fleetFixReading_(req.id, req.value, me, true),
+  'admin.fleet.note': (req, me) => {
+    const n = req.note || {};
+    const out = fleetEventNote_(n, me, String(n.clientKey || 'adm-' + Date.now()));
+    const ev = Db.byId('FleetEvents', out.eventId);
+    log_(me, 'update', 'FleetEvents', ev.id, 'עדכון תקלה: ' + fleetName_(Db.byId('Assets', ev.assetId)) + ' · ' + (n.text || n.kind));
+    return out;
+  },
+  'admin.fleet.maint': (req, me) => {
+    const m = req.maint || {};
+    const a = fleetAsset_(m.assetId);
+    const ids = fleetMaintRows_(a, m, me, 'adm-' + Date.now(), fleetToday_());
+    log_(me, 'create', 'Maint', ids[0], 'תחזוקה: ' + fleetName_(a));
+    return { maintIds: ids };
+  },
 };
 
 // פעולות שמשנות נתונים רצות תחת נעילה, כדי ששני משתמשים לא יכתבו באותו רגע
@@ -1603,6 +2443,7 @@ function fieldBootstrap_(me) {
         lastBy: (lastRecv[l.id] || {}).by || '', lastAt: (lastRecv[l.id] || {}).at || '',
         destId: l.destId || (openOrders.find(o => o.id === l.orderId) || {}).destId })),
     personal: fieldPersonal_(me),
+    fleet: fleetField_(me),
     serverTime: now_(),
     ver,
   };
@@ -1633,7 +2474,8 @@ function adminBootstrap_(me) {
   const ver = dataVersion_();
   const tables = {};
   ['Items', 'Units', 'Locations', 'ContainerProjects', 'People', 'Projects', 'Suppliers', 'Movements',
-    'UnknownItems', 'Orders', 'OrderLines', 'Prices', 'Docs', 'SupplierItems'].forEach(name => {
+    'UnknownItems', 'Orders', 'OrderLines', 'Prices', 'Docs', 'SupplierItems',
+    'Assets', 'Readings', 'DocTypes', 'AssetDocs', 'FleetEvents', 'Plans', 'Routine', 'Garages', 'Maint', 'EventNotes'].forEach(name => {
     tables[name] = Db.clean(Db.all(name, { includeArchived: true }));
   });
   const log = Db.all('Log');
@@ -1643,6 +2485,7 @@ function adminBootstrap_(me) {
     log: Db.clean(log.slice(-500)),
     stock: Model.balances(),
     receivedByLine: Model.receivedByLine(),
+    fleet: fleetSummary_(),
     settings: Db.settings(),
     serverTime: now_(),
     ver,
