@@ -348,6 +348,8 @@
     return { belowMin, late, missingPrice, unknown, overdraws, noProject, negative };
   }
 
+  // ⓘ – הסבר שמופיע רק בלחיצה (בלי פסקאות הסבר על המסך)
+  const info = t => '<button class="info" data-a="info" data-t="' + esc(t) + '" aria-label="?">ⓘ</button>';
   // ---------- תצוגה ----------
   const SECTIONS = ['home', 'stock', 'items', 'orders', 'suppliers', 'projects', 'reports', 'lists', 'archive', 'settings', 'help'];
   const VIEW = {};
@@ -580,7 +582,7 @@
       h += '<label>' + esc(TA.fBuyUnit) + '</label><div class="inline"><input class="in" id="f_buyName" placeholder="' + esc(TA.buyUnitNone) + '" value="' + esc(it.buyUnitName) + '">' +
           '<span>=</span><input class="in" id="f_buyQty" type="number" min="1" style="max-width:110px" value="' + esc(it.buyUnitQty) + '"><span class="muted">' + esc(unitName(it.id)) + '</span></div>' +
         '<label>' + esc(TA.fMin) + '</label><input class="in" id="f_min" type="number" min="0" value="' + esc(it.minQty) + '">' +
-        '<label>' + esc(TA.fAliases) + '</label><div><input class="in" id="f_aliases" value="' + esc(String(it.aliases || '').split(';').filter(Boolean).join(', ')) + '"><div class="hint">' + esc(TA.aliasesHint) + '</div></div>' +
+        '<label>' + esc(TA.fAliases) + '</label><div><input class="in" id="f_aliases" value="' + esc(String(it.aliases || '').split(';').filter(Boolean).join(', ')) + '">' + info(TA.aliasesHint) + '</div>' +
         '<label>' + esc(TA.fValue) + '</label><input class="in" id="f_value" type="number" min="0" step="0.01" value="' + esc(it.value) + '" placeholder="' + (lp ? esc('₪' + num(lp.unitPrice) + ' ' + TA.valueAuto) : '') + '">';
     }
     h += '</div><div class="btns" style="margin-top:14px"><button class="btn p" data-a="saveItem">' + esc(TA.save) + '</button>' +
@@ -946,7 +948,7 @@
             '<td class="small">' + (last ? esc((A.ix.sups[last.supplierId] || {}).name) + ' · ' + shortDate(last.at) : '') + '</td>' +
             '<td><select class="in" data-bs="' + id + '" style="max-width:150px"><option value="">—</option>' + sups.map(s => '<option value="' + s.id + '"' + (s.id === sid ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select></td></tr>';
         }).join('') + '</table></div>';
-    }).join('') + '<div class="btns"><button class="btn" data-a="basketAdd">' + ICON.plus + esc(TA.addNotMissing) + '</button><span class="hint">' + esc(TA.emptyQtyHint) + '</span></div>';
+    }).join('') + '<div class="btns"><button class="btn" data-a="basketAdd">' + ICON.plus + esc(TA.addNotMissing) + '</button>' + info(TA.emptyQtyHint) + '</div>';
   }
 
   function orderTotals(o, lines) {
@@ -1098,7 +1100,7 @@
     const supIds = [];
     ids.forEach(id => pricesOf(id).forEach(p => { if (supIds.indexOf(p.supplierId) < 0) supIds.push(p.supplierId); }));
     let h = '<div class="btns" style="margin-bottom:10px"><input class="in" id="compareQ" style="max-width:240px" placeholder="' + esc(TA.searchItems) + '" value="' + esc(A.compareQ) + '">' +
-      '<span class="hint">' + esc(fmt(TA.compareHint, { n: A.d.settings.stalePriceMonths || 6 })) + '</span></div>';
+      info(fmt(TA.compareHint, { n: A.d.settings.stalePriceMonths || 6 })) + '</div>';
     if (!ids.length) return h + '<div class="box muted">' + esc(TA.compareEmpty) + '</div>';
     return h + '<div class="box" style="padding:0;overflow:auto"><table><tr><th>' + esc(TA.cItem) + '</th>' + supIds.map(s => '<th>' + esc((A.ix.sups[s] || {}).name) + '</th>').join('') + '</tr>' +
       ids.map(id => {
@@ -1183,7 +1185,7 @@
           const b = byItem[id];
           const top = Object.keys(b.people).sort((x, y) => b.people[y] - b.people[x])[0];
           return '<tr><td>' + esc(displayName(id)) + '</td><td>' + num(b.qty) + ' ' + esc(unitLabel(id)) + '</td><td>' + money(b.qty * valueOf(id)) + '</td><td>' + esc((A.ix.people[top] || {}).name) + '</td></tr>';
-        }).join('') + '</table></div><div class="hint" style="margin-top:6px">' + esc(TA.costHint) + '</div>'
+        }).join('') + '</table></div>' + info(TA.costHint)
         : '<div class="box muted">' + esc(TA.noConsumption) + '</div>');
   }
 
@@ -1425,7 +1427,7 @@
     if (!rows.length) return '<div class="box muted">' + esc(TA.nothing) + '</div>';
     return '<div class="box" style="padding:0"><table><tr><th>' + esc(TA.cWhen) + '</th><th>' + esc(TA.cWho) + '</th><th>' + esc(TA.cWhat) + '</th><th></th></tr>' +
       rows.map(l => '<tr><td class="small">' + esc(when(l.at)) + '</td><td>' + esc((A.ix.people[l.byPersonId] || {}).name) + '</td><td>' +
-        esc(TA.logActions[l.action] || l.action) + '</td><td>' + esc(l.summary) + '</td></tr>').join('') + '</table></div><div class="hint" style="margin-top:6px">' + esc(TA.logLimit) + '</div>';
+        esc(TA.logActions[l.action] || l.action) + '</td><td>' + esc(l.summary) + '</td></tr>').join('') + '</table></div>' + info(TA.logLimit);
   }
 
   // ---------- הגדרות ----------
@@ -1440,7 +1442,7 @@
     leaves.filter(match).forEach(i => { const k = pathOf(i.id).map(p => p.name).join(' › ') || TA.noCategory; (groups[k] = groups[k] || []).push(i); });
     const n = Object.keys(A.minEdits).length;
     const val = i => (A.minEdits[i.id] !== undefined ? A.minEdits[i.id] : i.minQty === null || i.minQty === undefined ? '' : i.minQty);
-    return '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sMin) + '</h2><div class="hint" style="margin-bottom:8px">' + esc(TA.sMinHint) + '</div>' +
+    return '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sMin) + ' ' + info(TA.sMinHint) + '</h2>' +
       '<div class="btns" style="margin-bottom:8px"><input class="in" id="minQ" placeholder="' + esc(TA.sMinSearch) + '" value="' + esc(A.minQ) + '" style="max-width:260px">' +
       '<button class="btn p" data-a="minSave"' + (n ? '' : ' disabled') + '>' + esc(fmt(TA.sMinSave, { n })) + '</button>' +
       (n ? '<button class="btn" data-a="minUndo">' + esc(TA.cancel) + '</button>' : '') + '</div>' +
@@ -1503,11 +1505,11 @@
       '<label>' + esc(TA.sCompanyDetails) + '</label><textarea class="in" id="s_companyDetails" rows="3" placeholder="' + esc(TA.sCompanyDetailsHint) + '">' + esc(s.companyDetails || '') + '</textarea>' +
       '</div><div class="btns" style="margin-top:12px"><button class="btn p" data-a="saveSettings">' + esc(TA.save) + '</button></div></div>' +
       minBoxHtml() +
-      '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sAdmins) + ' · ' + esc(TA.sRecipients) + '</h2><div class="hint" style="margin-bottom:8px">' + esc(TA.sRecipientsHint) + '</div>' +
+      '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sAdmins) + ' · ' + esc(TA.sRecipients) + ' ' + info(TA.sRecipientsHint) + '</h2>' +
       '<table><tr><th>' + esc(TA.fName) + '</th><th>' + esc(TA.fEmail) + '</th><th>' + esc(TA.fAlerts) + '</th></tr>' +
       admins.map(p => '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.email) + '</td><td><input type="checkbox" data-a="toggleAlerts" data-id="' + p.id + '"' + (p.alerts ? ' checked' : '') + '></td></tr>').join('') +
       '</table><div class="btns" style="margin-top:10px"><button class="btn" data-a="addAdmin">' + ICON.plus + esc(TA.sAddAdmin) + '</button></div></div>' +
-      '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sBackup) + '</h2><div class="hint" style="margin-bottom:8px">' + esc(TA.sBackupHint) + '</div>' +
+      '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sBackup) + ' ' + info(TA.sBackupHint) + '</h2>' +
       '<div class="btns"><button class="btn" data-a="backupNow">' + esc(TA.backupNow) + '</button>' +
       '</div></div>' +
       '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.listTabs.Units) + '</h2><div class="btns" style="margin-bottom:8px">' + listButtons('Units') + '</div>' + listTable('Units') + '</div>' +
@@ -1745,7 +1747,7 @@
     const rowHtml = (r) => '<tr>' + Q_COLS.map(c => '<td><input class="in" data-c="' + c + '" value="' + esc(r[c] || '') + '"' +
       (c === 'unitName' ? ' list="unitList"' : '') + (c === 'minQty' || c === 'buyUnitQty' ? ' type="number" min="0" style="width:80px"' : '') + '></td>').join('') +
       '<td><select class="in" data-c="kind"><option value=""></option><option value="consumable">' + esc(TA.kindConsumable) + '</option><option value="tool">' + esc(TA.kindTool) + '</option></select></td></tr>';
-    const bg = modal('<h3>' + esc(fmt(TA.quickTitle, { folder: folderName })) + '</h3><div class="hint">' + esc(TA.quickHint) + '</div>' +
+    const bg = modal('<h3>' + esc(fmt(TA.quickTitle, { folder: folderName })) + ' ' + info(TA.quickHint) + '</h3>' +
       '<datalist id="unitList">' + units.map(u => '<option value="' + esc(u.name) + '">').join('') + '</datalist>' +
       '<div style="overflow:auto"><table class="qtable"><thead><tr>' + heads.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody id="qbody">' +
       [0, 1, 2, 3, 4].map(() => rowHtml({})).join('') + '</tbody></table></div>' +
@@ -1890,6 +1892,7 @@
   }
 
   const H = {};
+  H.info = el => { const bg = modal('<p style="margin:0;white-space:pre-line">' + esc(el.dataset.t) + '</p><div class="foot"><button class="btn" data-close="1">' + esc(TA.close) + '</button></div>'); bg.addEventListener('click', ev => { if (ev.target.closest('[data-close]')) closeModal(); }); };
   H.minApply = el => minApply(el);
   H.minUndo = () => minUndo();
   H.minSave = () => minSave();
@@ -2136,10 +2139,10 @@
       // יעדים: לחיצה מוסיפה / מורידה מחסן (עמודה בטבלה)
       '<div class="btns" style="margin-top:10px"><label class="muted">' + esc(TA.fDests) + '</label>' +
       places.map(l => '<button class="chipbtn' + (d.destIds.indexOf(l.id) >= 0 ? ' on' : '') + '" data-a="odDest" data-id="' + l.id + '">' + (d.destIds.indexOf(l.id) >= 0 ? '✓ ' : '+ ') + esc(l.name) + '</button>').join('') +
-      '<span class="hint">' + esc(multi ? TA.destsHintMulti : TA.destsHint) + '</span></div>' +
+      info(multi ? TA.destsHintMulti : TA.destsHint) + '</div>' +
       '<div class="inline" style="margin-top:8px"><input class="in" data-od="note" placeholder="' + esc(TA.fNoteInternal) + '" title="' + esc(TA.fNoteInternal) + '" value="' + esc(d.note) + '">' +
       '<input class="in" data-od="supplierNote" placeholder="' + esc(TA.fNoteSupplier) + '" title="' + esc(TA.fNoteSupplier) + '" value="' + esc(d.supplierNote) + '"></div></div>' +
-      selBar('ol') + '<div class="hint" style="margin-bottom:6px">' + esc(amend ? TA.amendHint : TA.draftHint) + '</div>' +
+      selBar('ol') + info(amend ? TA.amendHint : TA.draftHint) +
       '<div class="box" style="padding:0;overflow:auto"><table><tr><th>' + allBox('ol') + '</th><th>' + esc(TA.cItem) + '</th>' +
       (multi ? d.destIds.map(id => '<th>' + esc(destName(id)) + '</th>').join('') + '<th>' + esc(TA.cTotalQty) + '</th>' : '<th>' + esc(TA.cQty) + '</th>') +
       '<th>' + esc(TA.cList) + '</th><th>' + esc(TA.cDiscount) + '</th><th>' + esc(TA.cNet) + '</th><th>' + esc(TA.cSum) + '</th><th></th><th></th></tr>' +
@@ -2241,7 +2244,7 @@
     if (!rows.length) return '<div class="box muted">' + esc(TA.transitEmpty) + '</div>';
     const bySup = {};
     rows.forEach(l => { const s = A.ix.orders[l.orderId].supplierId; (bySup[s] = bySup[s] || []).push(l); });
-    return selBar('tw') + '<div class="hint" style="margin-bottom:8px">' + esc(fmt(TA.transitHint, { n: A.d.settings.lateDays || 7 })) + '</div>' +
+    return selBar('tw') + info(fmt(TA.transitHint, { n: A.d.settings.lateDays || 7 })) +
       Object.keys(bySup).map(sid => '<div class="box" style="padding:0;overflow:auto;margin-bottom:12px"><div style="padding:10px 12px"><b>' + esc((A.ix.sups[sid] || {}).name || '') + '</b> <span class="muted small">· ' + esc(fmt(TA.transitCount, { n: bySup[sid].length })) + '</span></div>' +
         '<table><tr><th>' + allBoxOf('tw', bySup[sid]) + '</th><th>' + esc(TA.cNumber) + '</th><th>' + esc(TA.cItem) + '</th><th>' + esc(TA.fDest) + '</th><th>' + esc(TA.cOrdered) + '</th><th>' + esc(TA.cReceived) + '</th><th>' + esc(TA.cMissing) + '</th><th>' + esc(TA.cSent) + '</th><th>' + esc(TA.cWaiting) + '</th><th>' + esc(TA.cExpected) + '</th></tr>' +
         bySup[sid].map(l => {
@@ -2337,7 +2340,7 @@
         }).join('') + '</table></div>';
     } else {
       const rows = priceListRows(s.id);
-      h += selBar('pl') + '<div class="hint" style="margin-bottom:6px">' + esc(TA.priceListHint) + '</div>' +
+      h += selBar('pl') + info(TA.priceListHint) +
         '<div class="box" style="padding:0;overflow:auto"><table><tr><th>' + allBox('pl') + '</th><th>' + esc(TA.cItem) + '</th><th>' + esc(TA.cSupCode) + '</th><th>' + esc(TA.cList) + '</th><th>' + esc(TA.cUsualDiscount) + '</th><th>' + esc(TA.cNet) + '</th><th>' + esc(TA.cUpdated) + '</th><th></th></tr>' +
         (rows.length ? rows.map((r, i) => '<tr class="' + (A.plSel[r.itemId] ? 'sel' : '') + '"><td>' + rowBox('pl', r, i) + '</td><td>' + esc(displayName(r.itemId)) + '</td>' +
           '<td><input class="in" style="width:110px" data-plf="code" data-key="' + r.itemId + '" value="' + esc(r.code) + '"></td>' +
@@ -2693,7 +2696,7 @@
       }),
       { validate: v => (v.counted === '' || !Number.isInteger(Number(v.counted)) || Number(v.counted) < 0 ? TA.qtyMissing : '') }));
     const m = document.getElementById('modal');
-    if (m) m.querySelector('.form').insertAdjacentHTML('afterend', '<div class="hint">' + esc(TA.setQtyHint) + '</div>');
+    if (m) m.querySelector('.form').insertAdjacentHTML('afterend', info(TA.setQtyHint));
   };
 
   // ---- הזמנות ----
@@ -3126,7 +3129,7 @@
     const list = digest().negative;
     const holder = h => (h.indexOf('L:') === 0 ? (A.ix.locs[h.slice(2)] || {}).name : (A.ix.people[h.slice(2)] || {}).name) || h;
     const lastOut = (itemId, h) => A.d.tables.Movements.filter(m => m.itemId === itemId && m.from === h && !A.ix.reversed[m.id]).slice(-1)[0];
-    const bg = modal('<h3>' + esc(TA.cardNegative) + '</h3><div class="hint">' + esc(TA.negativeHint) + '</div><div style="overflow:auto"><table>' +
+    const bg = modal('<h3>' + esc(TA.cardNegative) + ' ' + info(TA.negativeHint) + '</h3><div style="overflow:auto"><table>' +
       list.map((x, i) => {
         const m = lastOut(x.itemId, x.h);
         return '<tr><td><b>' + esc(displayName(x.itemId)) + '</b><div class="small muted">' + esc(holder(x.h)) + '</div></td>' +
@@ -3150,7 +3153,7 @@
   H.noProjectList = () => {
     const list = digest().noProject;
     const projects = A.d.tables.Projects.filter(p => !p.archived).sort((a, b) => (a.status !== 'open') - (b.status !== 'open'));
-    const bg = modal('<h3>' + esc(TA.cardNoProject) + '</h3><div class="hint">' + esc(TA.noProjectHint) + '</div>' +
+    const bg = modal('<h3>' + esc(TA.cardNoProject) + ' ' + info(TA.noProjectHint) + '</h3>' +
       '<div style="overflow:auto"><table>' + list.map(m => '<tr data-mv="' + m.id + '"><td class="small muted" style="white-space:nowrap">' + esc(when(m.clientAt || m.at)) + '</td><td>' +
         esc((A.ix.people[m.byPersonId] || {}).name) + '</td><td>' + esc(num(m.qty) + ' ' + (m.itemId ? unitLabel(m.itemId) + ' ' + displayName(m.itemId) : '')) +
         '<div class="small muted">' + esc(m.note) + '</div></td><td><select class="in" data-np style="max-width:160px"><option value="">—</option>' +

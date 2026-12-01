@@ -212,3 +212,7 @@ tr.dsec td { background: var(--beige); color: var(--brown); }
 tr.catrow td { background: var(--beige); color: var(--brown); font-weight: 700; }
 tr.catrow.click { cursor: pointer; }
 tr.catrow .chev { display: inline-block; width: 14px; color: var(--muted); }
+
+/* ⓘ – הסבר בלחיצה */
+.info { border: 0; background: none; color: var(--muted, #8A7A68); font-size: 15px; cursor: pointer; padding: 0 4px; vertical-align: middle; line-height: 1; }
+.info:hover { color: #4A3524; }

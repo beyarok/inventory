@@ -283,7 +283,7 @@
     '<div class="field"><div class="label">' + esc(unknownLabel(v.action)) + '</div>' +
     '<input id="unknownText" class="text" maxlength="200" value="' + esc(v.text || '') + '"></div>' +
     '<div id="unkSug">' + unknownSugHtml(v.text) + '</div>' +
-    '<div class="hint">' + esc(TX.unknownHint) + '</div><div id="err" class="error"></div>' +
+    '<div id="err" class="error"></div>' +
     '<button class="send" data-a="unknownGo">' + esc(TX.continue) + '</button></main>';
 
   // "אולי התכוונת ל..." – מוצרים קיימים שדומים למה שכתבו, כדי שלא ייווצר פריט כפול
@@ -491,7 +491,7 @@
       const chips = S.data.suppliers.map(x => chip(x.id, x.name));
       if (v.action === 'purchase') chips.push(chip('_other', TX.other));
       h += '<div class="field"><div class="label">' + esc(v.action === 'purchase' ? TX.boughtWhere : TX.supplier) + '</div>' + chipsHtml('supplierId', chips, v.supplierId) + '</div>';
-      if (v.action === 'purchase') h += '<div class="hint">' + esc(TX.priceHint) + '</div>';
+      if (v.action === 'purchase') h += '';
     }
     const noteOpen = v.supplierId === '_other' || v.noteOpen;
     if (v.unknownText || PHOTO_ACTIONS.indexOf(v.action) >= 0) h += photosHtml(v);
@@ -756,7 +756,7 @@
       const chips = S.data.suppliers.map(x => chip(x.id, x.name));
       if (c.supplier === 'other') chips.push(chip('_other', TX.other));
       sup = '<div class="field"><div class="qlabel">' + esc(bk.action === 'purchase' ? TX.boughtWhere : TX.supplier) + '</div>' + chipsHtml('bkSupplier', chips, bk.supplierId) + '</div>' +
-        (bk.action === 'purchase' ? '<div class="hint">' + esc(TX.priceHint) + '</div>' : '');
+        (bk.action === 'purchase' ? '' : '');
     }
     const noteOpen = bk.supplierId === '_other' || bk.noteOpen || bk.note;
     return top(TX.bkSummary, true) + '<main class="body">' +
@@ -767,7 +767,7 @@
           '<div class="name">' + esc(bkName(e)) + '</div>' + (dest ? '<div class="sub">' + esc(dest) + '</div>' : '') + '</button>' +
           '<span class="q">' + esc(e.label) + '</span><button class="x" data-a="bkDel" data-i="' + i + '" aria-label="' + esc(TX.bkRemove) + '">✕</button></div>';
       }).join('') + '</div>' +
-        '<div class="hint">' + esc(TX.bkEditHint) + '</div>' : '<div class="empty">' + esc(TX.bkEmptyList) + '</div>') +
+        '' : '<div class="empty">' + esc(TX.bkEmptyList) + '</div>') +
       sup +
       (n && bkNeedsPhoto() ? photosHtml(v) : '') +
       (noteOpen
@@ -860,7 +860,7 @@
       '<main class="body"><div class="recvhead"><div class="recvprog"><b>' + esc(fmt(TX.rcvProgress, { n, total: open.length })) + '</b>' +
       '<div class="barw"><div class="bar" style="width:' + (open.length ? Math.round(n / open.length * 100) : 0) + '%"></div></div></div>' +
       '<input id="rq" class="text" type="search" placeholder="' + esc(TX.recvSearch) + '" value="' + esc(v.q) + '" autocomplete="off"></div>' +
-      '<div class="hint">' + esc(TX.rcvDraftHint) + '</div>' +
+      '' +
       (v.dropped && v.dropped.length ? '<div class="banner warn">' + esc(fmt(TX.rcvDropped, { items: v.dropped.map(displayName).join(', ') })) + '</div>' : '') +
       '<div class="field"><div class="label">' + esc(TX.arrivedTo) + '</div>' + chipsHtml('to', locChips(STOCK_TYPES), v.to) + '</div>' +
       photosHtml(v) +
@@ -966,14 +966,14 @@
             '<button class="mini" data-a="returnSurplus" data-id="' + p.itemId + '" data-project="' + pid + '">' + esc(TX.returnSurplus) + '</button></div>').join('') +
           '</div>';
       });
-      return h + '<div class="hint">' + esc(TX.pullsHint) + '</div></main>';
+      return h + '</main>';
     }
     if (!tools.length) return h + '<div class="empty">' + esc(TX.toolsEmpty) + '</div></main>';
     return h + '<div class="list">' + tools.map(t => kindOf(t.itemId) === 'tool'
       ? itemRow(t.itemId, { a: 'card', qty: qtyLabel(t.qty, t.itemId) })
       : '<div class="row"><span class="grow"><div class="name">' + esc(displayName(t.itemId)) + '</div><div class="sub">' + esc(pathNames(t.itemId).join(' › ')) + '</div></span>' +
         '<span class="qty">' + esc(qtyLabel(t.qty, t.itemId)) + '</span><button class="mini" data-a="used" data-id="' + t.itemId + '">' + esc(TX.useBtn) + '</button></div>'
-    ).join('') + '</div><div class="hint">' + esc(TX.usedHint) + '</div></main>';
+    ).join('') + '</div></main>';
   };
 
   VIEWS.message = v => top('', false) + '<div class="center">' + esc(v.text) + '</div>';
