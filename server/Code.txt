@@ -1954,6 +1954,27 @@ function fleetSummary_() {
   return { today, assets: out, todo, rounds: roundsOut };
 }
 
+// ---------- מייל סיכום הבוקר ----------
+// מה מהצי נכנס למייל: "דורש טיפול" (אם ערוץ סיכום הבוקר הוא מייל), ועד שיהיו התראות בטלפון –
+// גם תקלות חדשות וקריאות חשודות מאז הסיכום הקודם
+function fleetDigest_(sinceMs) {
+  let ch = {};
+  try { ch = JSON.parse(Db.setting('fleetAlerts') || '{}'); } catch (e) { ch = {}; }
+  const on = (k, def) => ['mail', 'both'].indexOf(ch[k] || def) >= 0;
+  const sum = fleetSummary_();
+  const people = {};
+  Db.all('People', { includeArchived: true }).forEach(p => { people[p.id] = p.name; });
+  const after = iso => (Date.parse(String(iso || '')) || 0) > sinceMs;
+  const items = on('morning', 'mail') ? sum.todo.filter(t => t.lvl !== 'gap').map(t => ({ lvl: t.lvl, txt: t.txt, asset: t.assetName, who: t.who })) : [];
+  const newFaults = Db.all('FleetEvents').filter(e => e.type === 'fault' && e.byPersonId && after(e.at) && String(e.note || '').indexOf('מהגיליון') < 0)
+    .map(e => ({ asset: fleetName_(Db.byId('Assets', e.assetId)), text: e.text, down: !!e.down, by: people[e.byPersonId] || '' }));
+  const jumps = Db.all('Readings').filter(r => r.flags === 'jump' && !r.undone && after(r.at)).map(r => {
+    const a = Db.byId('Assets', r.assetId) || {};
+    return { asset: fleetName_(a), value: r.value, unit: FLEET_UNITS[a.meter] || '', by: people[r.byPersonId] || '' };
+  });
+  return { items, newFaults, jumps, count: items.length + newFaults.length + jumps.length };
+}
+
 // ---------- שטח ----------
 
 // מה העובד צריך בלשונית הצי
@@ -2725,8 +2746,12 @@ function buildDigest_() {
     });
   });
 
-  const count = belowMin.length + late.length + (missingPrice ? 1 : 0) + (unknown ? 1 : 0) + overdraws.length + closedWithStuff.length + negative.length;
-  return { count, belowMin, late, missingPrice, unknown, overdraws, closedWithStuff, negative };
+  // צי (Fleet.gs) – תקלה בצי לא מפילה את מייל המלאי
+  let fleet = { items: [], newFaults: [], jumps: [], count: 0 };
+  try { fleet = fleetDigest_(since); } catch (e) { console.error('fleet digest', e && e.stack || e); }
+
+  const count = belowMin.length + late.length + (missingPrice ? 1 : 0) + (unknown ? 1 : 0) + overdraws.length + closedWithStuff.length + negative.length + fleet.count;
+  return { count, belowMin, late, missingPrice, unknown, overdraws, closedWithStuff, negative, fleet };
 }
 
 // מתי נשלח הסיכום האחרון. בגרסה החדשה הנתונים ב-Firebase (לקריאה בלבד) – לכן שומרים את זה בהגדרות הסקריפט.
@@ -2765,12 +2790,15 @@ function sendDigest() {
     sec('משיכות מעבר למלאי', d.overdraws.map(x => esc(x.person) + ' משך ' + x.qty + ' ' + esc(x.item) + ' מ' + esc(x.from) +
       ', אבל לפי המערכת לא היה שם מספיק')) +
     sec('פרויקטים שנסגרו עם ציוד', d.closedWithStuff.map(x => esc(x.name) + ' – ' + esc(x.containers.join(', ')))) +
+    sec('צי – תקלות חדשות', (d.fleet.newFaults || []).map(x => esc(x.asset) + ': ' + esc(x.text) + (x.down ? ' <b style="color:#A32D2D">(מושבת)</b>' : '') + (x.by ? ' – ' + esc(x.by) : ''))) +
+    sec('צי – קריאות חשודות (קפיצה גדולה שהעובד אישר)', (d.fleet.jumps || []).map(x => esc(x.asset) + ': ' + x.value + ' ' + esc(x.unit) + (x.by ? ' – ' + esc(x.by) : ''))) +
+    sec('צי – דורש טיפול', (d.fleet.items || []).map(x => (x.lvl === 'bad' ? '<b style="color:#A32D2D">' : '<b>') + esc(x.asset) + '</b>: ' + esc(x.txt) + (x.who ? ' (' + esc(x.who) + ')' : ''))) +
     (url ? '<p style="margin-top:20px"><a href="' + url + '" style="background:#6A9A3A;color:#fff;padding:8px 14px;border-radius:8px;text-decoration:none">למסך הניהול</a></p>' : '') +
     '</div>';
 
   MailApp.sendEmail({
     to: to.join(','),
-    subject: 'מלאי: ' + d.count + ' דברים לטיפול – ' + Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd.MM.yyyy'),
+    subject: (d.fleet && d.fleet.count ? 'מלאי וצי: ' : 'מלאי: ') + d.count + ' דברים לטיפול – ' + Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'dd.MM.yyyy'),
     htmlBody: html,
   });
 }
@@ -2872,6 +2900,25 @@ function readableSnapshot_(folder) {
     });
   });
   writeSheet_(ss, 'הזמנות פתוחות', ['מס׳', 'ספק', 'יעד', 'מצב', 'נשלחה', 'פריט', 'הוזמן', 'התקבל', 'יחידה', 'מחיר ליחידה (₪)'], orderRows);
+
+  // צי: מצב כל כלי + המסמכים (רק אם יש כלים)
+  try {
+    if (Db.all('Assets').length) {
+      const sum = fleetSummary_();
+      const assets = {};
+      Db.all('Assets', { includeArchived: true }).forEach(a => { assets[a.id] = a; });
+      const ST = { active: 'פעיל', down: 'מושבת', stored: 'לא בשימוש' };
+      writeSheet_(ss, 'צי', ['כלי', 'סוג', 'רישוי', 'אחראי', 'מצב', 'קריאה', 'מתאריך', 'דורש טיפול', 'הגבלת שימוש'], sum.assets.map(s => {
+        const a = assets[s.id] || {};
+        return [s.name, FLEET_CATS[a.cat] || '', a.plate || '', nameOf('People', a.ownerId), ST[s.status] || s.status, s.reading === null ? '' : s.reading,
+          s.readAt ? fdate_(s.readAt) : '', s.issues.filter(i => i.lvl !== 'gap').map(i => i.txt).join(' · '), s.restriction || ''];
+      }));
+      const types = {};
+      Db.all('DocTypes', { includeArchived: true }).forEach(t => { types[t.id] = t.name; });
+      writeSheet_(ss, 'צי – מסמכים', ['כלי', 'מסמך', 'מספר', 'חברה', 'מתאריך', 'עד', 'קישור'], Db.all('AssetDocs').filter(d => !d.hist && !d.notNeeded)
+        .map(d => [fleetName_(assets[d.assetId]), types[d.typeId] || '', d.number, d.company, fdate_(d.from), fdate_(d.to), d.url || '']));
+    }
+  } catch (e) { console.error('readable fleet', e && e.stack || e); }
 
   // הגיליון הריק שנוצר עם הקובץ
   const first = ss.getSheets()[0];
@@ -3279,6 +3326,8 @@ function claudeSnapshot() {
     stock.push({ itemId, item: it.name || itemId, archived: !!it.archived, holder: h, place: Model.holderName(h), qty: bal[itemId][h] });
   }));
   small('מלאי מחושב', stock);
+  // צי: תמונת המצב שהמסך מחשב (מצב כל כלי, מה דורש טיפול, הסבבים)
+  try { small('צי מצב', fleetSummary_()); } catch (e) { console.error('claude fleet', e); }
   return { items: (tables.Items || []).length, movements: (tables.Movements || []).length };
 }
 
