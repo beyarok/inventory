@@ -13,7 +13,7 @@ window.APP_CONFIG = {
   fieldUrl: '',
   // התראות לטלפון: המפתח הציבורי מ-Firebase Console › Project settings › Cloud Messaging › Web Push certificates.
   // ריק = כפתורי "הפעלת התראות" לא מופיעים
-  vapidKey: '',
+  vapidKey: 'BCdXq4D2LRYrA4avMk-CfmXkqdhT16LByhco83pc0SlZJyOyDOJV6-gN-UgtNKoiJFJt28P3UxbAIk6Br8zwFrI',
 };
 // נתונים שמורים בדפדפן – בנפרד מהגרסה הקיימת (אותו אתר)
 window.STORE_PREFIX = 'inv2:';
