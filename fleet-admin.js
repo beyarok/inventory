@@ -31,7 +31,7 @@
   const STATUS = { active: ['פעיל', 'g'], down: ['מושבת', 'r'], stored: ['לא בשימוש', ''], sold: ['נמכר', ''] };
   const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
   const ALERTS = [
-    ['reportAsk', 'עובד', 'בקשת דיווח (שבועי / חודשי)', 'app'],
+    ['reportAsk', 'עובד', 'בקשת דיווח – התראה אחת לאדם (מי שיש לו כלים הנדסיים: רק ביום השבועי)', 'app'],
     ['reportRemind', 'עובד', 'תזכורת – לא דיווח', 'app'],
     ['newFault', 'מנהל', 'תקלה חדשה / כלי הושבת', 'app'],
     ['jump', 'מנהל', 'קריאה חשודה (קפיצה שהעובד אישר)', 'app'],
@@ -515,6 +515,7 @@
     return '<h1>הגדרות · צי</h1>' + pushRow + '<h2>בקשות דיווח</h2><div class="box"><div class="form">' +
       '<label>שבועי (כלים הנדסיים)</label><select class="in" data-fs="fleetWeeklyDay">' + opts(DAYS.map((d, i) => [i, d]), st.fleetWeeklyDay) + '</select>' +
       '<label>חודשי (רכבים) – יום בחודש</label><select class="in" data-fs="fleetMonthlyDay">' + opts([1, 2, 3, 5, 10, 15].map(n => [n, n]), st.fleetMonthlyDay) + '</select>' +
+      '<label>שעת הבקשה בטלפון</label><select class="in" data-fs="fleetAskTime">' + opts(['07:00', '07:30', '08:00', '08:30', '09:00', '10:00'].map(t => [t, t]), st.fleetAskTime || '08:30') + '</select>' +
       '<label>"לא דווח" אחרי (ימים)</label><select class="in" data-fs="fleetRemindAfter">' + opts([1, 2, 3, 4].map(n => [n, n]), st.fleetRemindAfter) + '</select>' +
       '<label>תקלה פתוחה – להתריע אחרי (ימים)</label><select class="in" data-fs="fleetOpenDays">' + opts([1, 2, 3, 5, 7].map(n => [n, n]), st.fleetOpenDays) + '</select>' +
       '<label>מסמך לחידוש – ימים לפני</label><select class="in" data-fs="fleetDocDays">' + opts([14, 30, 45, 60].map(n => [n, n]), st.fleetDocDays) + '</select>' +

@@ -96,6 +96,7 @@ const DEFAULT_SETTINGS = {
   fleetWeeklyDay: '4',     // יום בקשת הדיווח השבועי (0 = ראשון ... 4 = חמישי)
   fleetMonthlyDay: '1',    // יום בחודש לדיווח ק"מ
   fleetRemindAfter: '2',   // אחרי כמה ימים בלי דיווח – תזכורת ו"לא דווח" אצל המנהל
+  fleetAskTime: '08:30',   // שעת בקשת הדיווח בטלפון
   fleetOpenDays: '3',      // תקלה פתוחה יותר מזה – לסיכום המנהל
   fleetDocDays: '30',      // מסמך שפג בעוד פחות מזה – לחידוש
   fleetAlerts: '',         // ערוץ לכל התראה (JSON {key: 'app'|'mail'|'both'}), ריק = ברירת מחדל
@@ -1647,8 +1648,8 @@ function newPersonToken_(id, actor) {
 }
 
 const EDITABLE_SETTINGS = ['vatRate', 'lateDays', 'stalePriceMonths', 'digestHour', 'companyName', 'companyDetails',
-  'fleetWeeklyDay', 'fleetMonthlyDay', 'fleetRemindAfter', 'fleetOpenDays', 'fleetDocDays', 'fleetAlerts'];
-const TEXT_SETTINGS = ['companyName', 'companyDetails', 'fleetAlerts'];
+  'fleetWeeklyDay', 'fleetMonthlyDay', 'fleetRemindAfter', 'fleetOpenDays', 'fleetDocDays', 'fleetAlerts', 'fleetAskTime'];
+const TEXT_SETTINGS = ['companyName', 'companyDetails', 'fleetAlerts', 'fleetAskTime'];
 
 function saveSettings_(values, actor) {
   const before = Db.settings();
@@ -1659,6 +1660,7 @@ function saveSettings_(values, actor) {
     if (k === 'digestHour' && !(Number(v) >= 0 && Number(v) <= 23)) userError_(MSG.missing + 'שעה');
     if (k === 'fleetWeeklyDay' && !(Number(v) <= 6)) userError_(MSG.missing + 'יום');
     if (k === 'fleetMonthlyDay' && !(Number(v) >= 1 && Number(v) <= 28)) userError_(MSG.missing + 'יום בחודש');
+    if (k === 'fleetAskTime' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) userError_(MSG.missing + 'שעה');
     if (k === 'fleetAlerts' && v) { try { JSON.parse(v); } catch (e) { userError_(MSG.missing + 'התראות'); } }
     Db.setSetting(k, v);
   });
@@ -1976,9 +1978,9 @@ function fleetDigest_(sinceMs) {
 }
 
 // ---------- התראות בטלפון: מה לשלוח עכשיו ----------
-// sent = מפתחות של מה שכבר נשלח (לא שולחים פעמיים); sinceIso = הבדיקה הקודמת; hour = השעה עכשיו.
-// מחזיר [{ to: 'person' | 'admins', personId, key, title, body, tag }]
-function fleetPushPlan_(sent, sinceIso, hour) {
+// sent = מפתחות של מה שכבר נשלח (לא שולחים פעמיים); sinceIso = הבדיקה הקודמת; nowMin = הדקה ביום עכשיו (8:30 = 510).
+// מחזיר [{ to: 'person' | 'admins', personId, key, keys?, title, body, tag }]
+function fleetPushPlan_(sent, sinceIso, nowMin) {
   let ch = {};
   try { ch = JSON.parse(Db.setting('fleetAlerts') || '{}'); } catch (e) { ch = {}; }
   const on = (k, def) => ['app', 'both'].indexOf(ch[k] || def) >= 0;
@@ -1992,26 +1994,48 @@ function fleetPushPlan_(sent, sinceIso, hour) {
   Db.all('Assets', { includeArchived: true }).forEach(a => { assets[a.id] = a; });
   const name = id => fleetName_(assets[id]);
 
-  // בקשת דיווח (מהשעה 7 ביום הפתיחה) ותזכורת (אחרי "לא דווח אחרי N ימים") – לכל אחראי, על הכלים שלו שעוד לא דווחו
-  if (hour >= 7) {
+  // בקשת דיווח ותזכורת – התראה אחת לכל אדם, על כל מה שעוד לא דווח אצלו (שעות מנוע + ק"מ יחד).
+  // מי שיש לו כלים הנדסיים (סבב שבועי) מקבל רק ביום הדיווח השבועי – גם את הק"מ של הרכב שלו.
+  // תזכורת: אחרי N ימים מתחילת הסבב, לא בשישי ושבת.
+  const askAt = String(Db.setting('fleetAskTime') || '08:30').split(':').map(Number);
+  if (nowMin >= askAt[0] * 60 + (askAt[1] || 0)) {
     const readings = fleetReadings_();
     const remindAfter = Number(Db.setting('fleetRemindAfter')) || 2;
-    fleetRounds_().forEach(r => {
+    const dow = new Date(dnum_(today) * 864e5).getUTCDay();
+    const weekend = dow === 5 || dow === 6;
+    const weeklyDay = Number(Db.setting('fleetWeeklyDay'));
+    const rounds = fleetRounds_();
+    const weeklyPeople = {};
+    rounds.filter(r => r.id === 'weekly').forEach(r => r.assetIds.forEach(id => { weeklyPeople[assets[id].ownerId] = true; }));
+    const per = {};   // personId → { asks: [...], rems: [...] }
+    rounds.forEach(r => {
+      const age = daysBetween_(r.start, today);
       const byOwner = {};
       r.assetIds.forEach(id => { if (!fleetRoundDone_(r, readings[id])) (byOwner[assets[id].ownerId] = byOwner[assets[id].ownerId] || []).push(id); });
-      const what = r.assetIds.some(id => assets[id].meter === 'h') ? 'דיווח שעות מנוע' : 'דיווח ק"מ';
       Object.keys(byOwner).forEach(pid => {
-        const n = byOwner[pid].length;
-        const age = daysBetween_(r.start, today);
         const ask = 'ask:' + r.key + ':' + pid;
         const rem = 'rem:' + r.key + ':' + pid;
-        if (age >= remindAfter && !sent[rem] && on('reportRemind', 'app')) {
-          out.push({ to: 'person', personId: pid, key: rem, title: 'תזכורת: ' + what, body: n === 1 ? 'עוד לא דווח: ' + name(byOwner[pid][0]) : 'עוד לא דווחו ' + n + ' כלים', tag: 'round-' + r.id });
-          if (!sent[ask]) sent[ask] = today; // התזכורת מחליפה את הבקשה
-        } else if (!sent[ask] && on('reportAsk', 'app')) {
-          out.push({ to: 'person', personId: pid, key: ask, title: what, body: n === 1 ? name(byOwner[pid][0]) : n + ' כלים לדווח', tag: 'round-' + r.id });
-        }
+        const p = per[pid] = per[pid] || { asks: [], rems: [] };
+        const item = { r, ids: byOwner[pid], ask, rem };
+        if (!sent[ask] && on('reportAsk', 'app') && (!weeklyPeople[pid] || dow === weeklyDay)) p.asks.push(item);
+        // תזכורת: לפחות יום אחרי הבקשה (לא באותו יום), N ימים מתחילת הסבב, לא בסוף שבוע
+        else if (sent[ask] && !sent[rem] && age >= remindAfter && daysBetween_(String(sent[ask]).slice(0, 10), today) >= 1 && !weekend && on('reportRemind', 'app')) p.rems.push(item);
       });
+    });
+    const part = x => {
+      const isH = x.ids.some(id => assets[id].meter === 'h');
+      return x.ids.length === 1 ? name(x.ids[0]) + ': ' + (isH ? 'שעות מנוע' : 'ק"מ') : (isH ? 'שעות מנוע' : 'ק"מ') + ': ' + x.ids.length + ' כלים';
+    };
+    Object.keys(per).forEach(pid => {
+      const p = per[pid];
+      // בקשה חדשה מצרפת גם מה שמחכה לתזכורת – הכל בהתראה אחת
+      const items = p.asks.length ? p.asks.concat(p.rems) : p.rems;
+      if (!items.length) return;
+      const keys = [];
+      p.asks.forEach(x => keys.push(x.ask));
+      p.rems.forEach(x => keys.push(x.rem));
+      out.push({ to: 'person', personId: pid, key: keys[0], keys, title: p.asks.length ? 'דיווח לצי' : 'תזכורת: דיווח לצי',
+        body: items.map(part).join(' · '), tag: 'round' });
     });
   }
   // למנהלים, מיד: תקלה חדשה, כלי שהושבת בעדכון, קריאה חשודה
@@ -3235,8 +3259,8 @@ function pushTick() {
   Db.reset();
   Model.reset();
   fbLoad_();
-  const hour = Number(Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'H'));
-  const plan = fleetPushPlan_(sent, last, hour);
+  const hm = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'H:m').split(':').map(Number);
+  const plan = fleetPushPlan_(sent, last, hm[0] * 60 + hm[1]);
   if (plan.length) {
     const subs = fsList_('push').map(d => ({ token: d.id, personId: d.fields.personId || '', url: d.fields.url || '' }));
     const admins = {};
@@ -3248,7 +3272,7 @@ function pushTick() {
         const r = fcmSend_(s.token, { title: m.title, body: m.body, tag: m.tag || '', url: pushUrl_(s.url) });
         if (r === 'gone') gone[s.token] = true;
       });
-      sent[m.key] = fleetToday_();
+      (m.keys || [m.key]).forEach(k => { sent[k] = fleetToday_(); });
     });
     Object.keys(gone).forEach(t => fsDelete_('push/' + t));
   }
