@@ -220,7 +220,11 @@
     const rounds = f.rounds.map(r => ({ r, left: r.assetIds.filter(id => !r.done[id]) })).filter(x => x.left.length);
     const evs = f.events.filter(e => e.mine && (e.status !== 'closed' || daysBetween(e.at, today()) <= 14)).sort((x, y) => (x.status === 'closed') - (y.status === 'closed') || (x.at < y.at ? 1 : -1));
     const othersOpen = f.events.filter(e => !e.mine && e.status !== 'closed').length;
-    return top('צי', false) + '<main class="body">' + FA.banners() + banners() +
+    const ps = window.ENGINE && window.ENGINE.pushState ? window.ENGINE.pushState() : 'off';
+    const pushBox = ps === 'ask' ? '<div class="banner warn"><span class="grow">התראות על דיווח ותקלות</span><button data-a="fPush">הפעלה</button></div>'
+      : ps === 'install' ? '<div class="banner info"><span class="grow">להתראות באייפון: שיתוף › הוספה למסך הבית, ולפתוח מהאייקון</span></div>'
+        : ps === 'denied' ? '<div class="banner info"><span class="grow">ההתראות חסומות בהגדרות הטלפון</span></div>' : '';
+    return top('צי', false) + '<main class="body">' + FA.banners() + banners() + pushBox +
       rounds.map(({ r, left }) => { const done = r.assetIds.length - left.length; const isH = r.assetIds.some(id => (asset(id) || {}).meter === 'h');
         return '<button class="fbig" data-a="fRound" data-id="' + r.id + '">' + IC.gauge + '<span class="grow"><div class="t">' + (isH ? 'דיווח שעות מנוע' : 'דיווח ק״מ') + '</div><div class="s">נשאר ' + left.length + ' מתוך ' + r.assetIds.length + '</div>' +
           '<div class="fprog"><i style="width:' + Math.round(done / r.assetIds.length * 100) + '%"></i></div></span>' + IC.chev + '</button>'; }).join('') +
@@ -404,6 +408,15 @@
   H.fNote = el => go({ v: 'fnote', id: cur().id, mode: el.dataset.mode });
   H.fShowAll = () => { cur().all = true; render(); };
   H.fUndoLast = () => undoLast();
+  H.fPush = async () => {
+    try {
+      const r = await window.ENGINE.enablePush();
+      toast(r.ok ? 'ok' : 'err', r.ok ? 'ההתראות פועלות' : r.state === 'denied' ? 'ההתראות נחסמו – אפשר לאשר בהגדרות הטלפון' : (r.error || 'לא הופעל'));
+    } catch (e) {
+      toast('err', 'לא הצליח – צריך קליטה');
+    }
+    render();
+  };
   H.fRt = el => { const v = cur(); readInputs(v); v.rt = v.rt || []; const i = v.rt.indexOf(el.dataset.id); if (i < 0) v.rt.push(el.dataset.id); else v.rt.splice(i, 1); render(); };
   H.fHasFault = () => { const v = cur(); readInputs(v); v.fault = !v.fault; render(); };
   H.fDown = el => { const v = cur(); readInputs(v); v.down = el.dataset.v === '' ? undefined : el.dataset.v === '1'; v.err = ''; render(); };

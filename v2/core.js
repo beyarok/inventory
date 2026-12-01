@@ -1792,6 +1792,64 @@ function fleetDigest_(sinceMs) {
   return { items, newFaults, jumps, count: items.length + newFaults.length + jumps.length };
 }
 
+// ---------- התראות בטלפון: מה לשלוח עכשיו ----------
+// sent = מפתחות של מה שכבר נשלח (לא שולחים פעמיים); sinceIso = הבדיקה הקודמת; hour = השעה עכשיו.
+// מחזיר [{ to: 'person' | 'admins', personId, key, title, body, tag }]
+function fleetPushPlan_(sent, sinceIso, hour) {
+  let ch = {};
+  try { ch = JSON.parse(Db.setting('fleetAlerts') || '{}'); } catch (e) { ch = {}; }
+  const on = (k, def) => ['app', 'both'].indexOf(ch[k] || def) >= 0;
+  const today = fleetToday_();
+  const since = Date.parse(String(sinceIso || '')) || 0;
+  const after = iso => (Date.parse(String(iso || '')) || 0) > since;
+  const out = [];
+  const people = {};
+  Db.all('People', { includeArchived: true }).forEach(p => { people[p.id] = p.name; });
+  const assets = {};
+  Db.all('Assets', { includeArchived: true }).forEach(a => { assets[a.id] = a; });
+  const name = id => fleetName_(assets[id]);
+
+  // בקשת דיווח (מהשעה 7 ביום הפתיחה) ותזכורת (אחרי "לא דווח אחרי N ימים") – לכל אחראי, על הכלים שלו שעוד לא דווחו
+  if (hour >= 7) {
+    const readings = fleetReadings_();
+    const remindAfter = Number(Db.setting('fleetRemindAfter')) || 2;
+    fleetRounds_().forEach(r => {
+      const byOwner = {};
+      r.assetIds.forEach(id => { if (!fleetRoundDone_(r, readings[id])) (byOwner[assets[id].ownerId] = byOwner[assets[id].ownerId] || []).push(id); });
+      const what = r.assetIds.some(id => assets[id].meter === 'h') ? 'דיווח שעות מנוע' : 'דיווח ק"מ';
+      Object.keys(byOwner).forEach(pid => {
+        const n = byOwner[pid].length;
+        const age = daysBetween_(r.start, today);
+        const ask = 'ask:' + r.key + ':' + pid;
+        const rem = 'rem:' + r.key + ':' + pid;
+        if (age >= remindAfter && !sent[rem] && on('reportRemind', 'app')) {
+          out.push({ to: 'person', personId: pid, key: rem, title: 'תזכורת: ' + what, body: n === 1 ? 'עוד לא דווח: ' + name(byOwner[pid][0]) : 'עוד לא דווחו ' + n + ' כלים', tag: 'round-' + r.id });
+          if (!sent[ask]) sent[ask] = today; // התזכורת מחליפה את הבקשה
+        } else if (!sent[ask] && on('reportAsk', 'app')) {
+          out.push({ to: 'person', personId: pid, key: ask, title: what, body: n === 1 ? name(byOwner[pid][0]) : n + ' כלים לדווח', tag: 'round-' + r.id });
+        }
+      });
+    });
+  }
+  // למנהלים, מיד: תקלה חדשה, כלי שהושבת בעדכון, קריאה חשודה
+  if (on('newFault', 'app')) {
+    Db.all('FleetEvents').filter(e => e.type === 'fault' && e.byPersonId && after(e.at) && String(e.note || '').indexOf('מהגיליון') < 0 && !sent['ev:' + e.id])
+      .forEach(e => out.push({ to: 'admins', key: 'ev:' + e.id, title: (e.down ? 'מושבת · ' : 'תקלה חדשה · ') + name(e.assetId),
+        body: e.text + (people[e.byPersonId] ? ' – ' + people[e.byPersonId] : ''), tag: 'ev-' + e.id }));
+    Db.all('EventNotes').filter(n => (n.down === 'TRUE' || n.down === true) && after(n.at) && !sent['en:' + n.id]).forEach(n => {
+      const e = Db.byId('FleetEvents', n.eventId) || {};
+      out.push({ to: 'admins', key: 'en:' + n.id, title: 'הושבת · ' + name(e.assetId), body: (n.text || e.text || '') + (people[n.byPersonId] ? ' – ' + people[n.byPersonId] : ''), tag: 'ev-' + e.id });
+    });
+  }
+  if (on('jump', 'app')) {
+    Db.all('Readings').filter(r => r.flags === 'jump' && !r.undone && after(r.at) && !sent['rd:' + r.id]).forEach(r => {
+      const a = assets[r.assetId] || {};
+      out.push({ to: 'admins', key: 'rd:' + r.id, title: 'קריאה חשודה · ' + name(r.assetId), body: fnum_(r.value) + ' ' + (FLEET_UNITS[a.meter] || '') + (people[r.byPersonId] ? ' – ' + people[r.byPersonId] : ''), tag: 'rd-' + r.id });
+    });
+  }
+  return out;
+}
+
 // ---------- שטח ----------
 
 // מה העובד צריך בלשונית הצי

@@ -3293,6 +3293,8 @@
   });
 
   function start() {
+    // לחיצה על התראה של הצי (?go=fleet) פותחת את מסך הצי
+    if (window.FleetAdmin && /[?&]go=fleet/.test(location.search)) A.sys = 'fleet';
     // פתיחה מיידית מהנתונים השמורים מהפעם הקודמת; העדכון מהשרת מגיע ברקע
     if (A.session) {
       try {

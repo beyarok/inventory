@@ -11,6 +11,9 @@ window.APP_CONFIG = {
   // הסקריפט של גוגל: העברת הנתונים בהקמה, גיבוי ומייל סיכום
   oldApiUrl: 'https://script.google.com/macros/s/AKfycbwrImSX3eJNDJFJJ1_c8NXrqc6RKEc6akIJYvN6iy1s69cgRUIhnpj6wMWGygXNSKU8/exec',
   fieldUrl: '',
+  // התראות לטלפון: המפתח הציבורי מ-Firebase Console › Project settings › Cloud Messaging › Web Push certificates.
+  // ריק = כפתורי "הפעלת התראות" לא מופיעים
+  vapidKey: '',
 };
 // נתונים שמורים בדפדפן – בנפרד מהגרסה הקיימת (אותו אתר)
 window.STORE_PREFIX = 'inv2:';

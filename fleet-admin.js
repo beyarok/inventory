@@ -508,7 +508,11 @@
     try { ch = JSON.parse(st.fleetAlerts || '{}'); } catch (e) { ch = {}; }
     const CH = [['app', 'בטלפון'], ['mail', 'במייל'], ['both', 'שניהם'], ['off', 'כבוי']];
     const types = tb('DocTypes').filter(t => !t.archived).sort((a, b) => (a.sort || 0) - (b.sort || 0));
-    return '<h1>הגדרות · צי</h1><h2>בקשות דיווח</h2><div class="box"><div class="form">' +
+    const ps = window.ENGINE && window.ENGINE.pushState ? window.ENGINE.pushState() : 'off';
+    const pushRow = ps === 'off' ? '' : '<div class="box btns" style="margin-bottom:6px"><span style="flex:1"><b>התראות במכשיר הזה</b> <span class="muted small">' +
+      ({ on: 'פועלות', ask: 'כבויות', denied: 'חסומות בהגדרות הדפדפן', install: 'באייפון – רק מהאייקון במסך הבית' }[ps] || '') + '</span></span>' +
+      (ps === 'ask' ? btn('הפעלה', 'fPushA', '', 'p sm') : '') + '</div>';
+    return '<h1>הגדרות · צי</h1>' + pushRow + '<h2>בקשות דיווח</h2><div class="box"><div class="form">' +
       '<label>שבועי (כלים הנדסיים)</label><select class="in" data-fs="fleetWeeklyDay">' + opts(DAYS.map((d, i) => [i, d]), st.fleetWeeklyDay) + '</select>' +
       '<label>חודשי (רכבים) – יום בחודש</label><select class="in" data-fs="fleetMonthlyDay">' + opts([1, 2, 3, 5, 10, 15].map(n => [n, n]), st.fleetMonthlyDay) + '</select>' +
       '<label>"לא דווח" אחרי (ימים)</label><select class="in" data-fs="fleetRemindAfter">' + opts([1, 2, 3, 4].map(n => [n, n]), st.fleetRemindAfter) + '</select>' +
@@ -588,6 +592,15 @@
     onSave.validate = v => (!v.name ? 'צריך שם' : '');
     formBox(g.id ? 'עריכה · ' + g.name : 'מוסך / ספק חדש', [['שם', inp('name', g.name)], ['סוג', inp('kind', g.kind, ' placeholder="מוסך, צמיגים, חשמלאי, גרר, ביטוח"')], ['איש קשר', inp('contact', g.contact)],
       ['טלפון', inp('phone', g.phone, ' dir="ltr"')], ['כתובת', inp('address', g.address)], ['הערות', area('note', g.note)]], onSave);
+  };
+  H.fPushA = async () => {
+    try {
+      const r = await window.ENGINE.enablePush(A.d.me.id);
+      toast(r.ok ? 'ההתראות פועלות במכשיר הזה' : (r.error || 'לא הופעל'), !r.ok);
+    } catch (e) {
+      toast('לא הצליח: ' + (e && e.message || e), true);
+    }
+    AP.render();
   };
   H.fDocType = el => docTypeForm(el.dataset.id ? Object.assign({}, byId('DocTypes', el.dataset.id)) : null);
 

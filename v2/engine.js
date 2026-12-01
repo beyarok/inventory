@@ -609,6 +609,7 @@
       import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js'),
     ]);
     const a = app.initializeApp(window.APP_CONFIG.firebase);
+    st.app = a;
     st.fb = Object.assign({}, auth, fs);
     st.auth = auth.getAuth(a);
     try {
@@ -770,8 +771,39 @@
     });
   }
 
+  // ---------- התראות לטלפון / למחשב (Firebase Cloud Messaging) ----------
+  // המכשיר נרשם פעם אחת: push/{token} = { personId, role, url }. הסקריפט של גוגל שולח (gas/Push.gs).
+  const PUSH_KEY = () => (window.STORE_PREFIX || 'inv:') + 'push:' + st.mode;
+  const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const standalone = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  // 'on' | 'ask' (אפשר להפעיל) | 'denied' (נחסם בהגדרות) | 'install' (אייפון: קודם להוסיף למסך הבית) | 'off' (לא זמין)
+  function pushState() {
+    if (!window.APP_CONFIG.vapidKey || window.FAKE_FIREBASE || window.DEMO_HANDLE) return 'off';
+    if (isIos() && !standalone()) return 'install';
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return 'off';
+    if (Notification.permission === 'denied') return 'denied';
+    return Notification.permission === 'granted' && localStorage.getItem(PUSH_KEY()) ? 'on' : 'ask';
+  }
+  // personHint – מסך הניהול מוסר מי נכנס (מנהל עם גוגל)
+  async function enablePush(personHint) {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return { ok: false, state: perm === 'denied' ? 'denied' : 'ask' };
+    await st.initP;
+    const personId = st.personId || st.adminPersonId || personHint || '';
+    if (!personId) return { ok: false, state: 'ask', error: 'לא זוהה מי אתה' };
+    const reg = await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    const msg = await import(FB + 'firebase-messaging.js');
+    const token = await msg.getToken(msg.getMessaging(st.app), { vapidKey: window.APP_CONFIG.vapidKey, serviceWorkerRegistration: reg });
+    if (!token) return { ok: false, state: 'ask' };
+    const url = location.href.replace(/([?&])go=fleet(&|$)/, '$1').replace(/[?&]$/, '');
+    await st.fb.setDoc(st.fb.doc(st.db, 'push', token), { personId, role: st.mode === 'field' ? 'field' : 'admin', url, at: new Date().toISOString(), ua: navigator.userAgent.slice(0, 120) });
+    localStorage.setItem(PUSH_KEY(), token);
+    return { ok: true, state: 'on' };
+  }
+
   window.ENGINE = {
-    init, handle, signIn, signOut, dataState, importOld, startFresh, uploadDoc,
+    init, handle, signIn, signOut, dataState, importOld, startFresh, uploadDoc, pushState, enablePush,
     get user() { return st.user; },
     get keyAdmin() { return !!st.adminPersonId; },
     st,

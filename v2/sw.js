@@ -1,6 +1,6 @@
 // גרסת Firebase: שומר את קבצי הדף בטלפון (כולל ספריית Firebase), כדי שייפתח מיד – גם בלי קליטה.
 // בכל עדכון של הדף מעלים את מספר הגרסה.
-const VERSION = 'field2-29';
+const VERSION = 'field2-30';
 const FB = 'https://www.gstatic.com/firebasejs/12.4.0/';
 const JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
 const FILES = ['./', 'index.html', 'config.js', 'core.js', 'engine.js', 'manifest.webmanifest',
@@ -41,12 +41,24 @@ self.addEventListener('fetch', e => {
   );
 });
 
-// לחיצה על התראה: פותחים את המסך (או עוברים אליו אם כבר פתוח)
+// התראה מהסקריפט של גוגל (Firebase Cloud Messaging, הודעת data): { title, body, tag, url }
+self.addEventListener('push', e => {
+  let d = {};
+  try { const j = e.data ? e.data.json() : {}; d = j.data || j.notification || j; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'אומנויות בירוק', {
+    body: d.body || '', tag: d.tag || undefined, renotify: !!d.tag, dir: 'rtl', lang: 'he',
+    icon: '../icons/icon-192.png', badge: '../icons/icon-192.png', data: { url: d.url || '' },
+  }));
+});
+
+// לחיצה על התראה: פותחים את המסך הנכון (לשונית הצי), או עוברים אליו אם כבר פתוח
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || './admin.html';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    const open = list.find(c => c.url.indexOf('/inventory/') >= 0);
+    const path = url.split('?')[0];
+    const open = list.find(c => c.url.split('?')[0] === path) || list.find(c => c.url.indexOf('/inventory/') >= 0);
+    if (open && open.navigate) return open.navigate(url).then(c => (c || open).focus()).catch(() => open.focus());
     return open ? open.focus() : self.clients.openWindow(url);
   }));
 });
