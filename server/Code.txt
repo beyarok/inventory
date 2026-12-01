@@ -1503,6 +1503,22 @@ function resolveUnknown_(id, itemId, actor) {
   return Db.byId('UnknownItems', id);
 }
 
+// מינימום לכמה פריטים בבת אחת (מסך "מינימום לכל המוצרים" בהגדרות). minQty ריק = בלי מינימום.
+function setMinBatch_(rows, actor) {
+  if (!Array.isArray(rows) || !rows.length) return { n: 0 };
+  const clean = rows.map(r => {
+    const it = Model.item(r.id);
+    if (!it || it.archived || !Model.isLeaf(it.id)) userError_(MSG.missing + 'פריט');
+    const v = r.minQty === '' || r.minQty === null || r.minQty === undefined ? null : Number(r.minQty);
+    if (v !== null && !(v >= 0)) userError_('מינימום צריך להיות 0 ומעלה: ' + it.name);
+    return { it, v };
+  });
+  clean.forEach(x => Db.update('Items', x.it.id, { minQty: x.v, updatedAt: now_() }));
+  log_(actor, 'update', 'Items', '', 'מינימום עודכן ל-' + clean.length + ' פריטים', null, clean.map(x => x.it.name + ': ' + (x.v === null ? '—' : x.v)));
+  Model.reset();
+  return { n: clean.length };
+}
+
 // תיקון הערה בדיווח (בלי לגעת בכמויות). ביומן נרשם רק שהיה תיקון – לא הטקסט הישן.
 function setMovementNote_(id, note, actor) {
   const m = Db.byId('Movements', id);
@@ -1678,6 +1694,7 @@ const ADMIN_ACTIONS = {
   'admin.movement.reverse': (req, me) => reverseMovement_(req.id, me, true),
   'admin.doc.add': (req, me) => addDoc_(req.doc || {}, me),
   'admin.movement.setProject': (req, me) => setMovementProject_(req.id, req.projectId, me),
+  'admin.items.minBatch': (req, me) => setMinBatch_(req.rows || [], me),
   'admin.movement.setNote': (req, me) => setMovementNote_(req.id, req.note, me),
   'admin.unknown.resolve': (req, me) => strip_(resolveUnknown_(req.id, req.itemId, me)),
   'admin.purchase.setPrice': (req, me) => strip_(setPurchasePrice_(req.movementId, req.unitPrice, req.includesVat, req.supplierId, me)),

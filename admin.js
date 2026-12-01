@@ -1429,6 +1429,68 @@
   }
 
   // ---------- הגדרות ----------
+  // ---- מינימום לכל המוצרים: טבלה לפי קטגוריה, "לכל הקטגוריה", שמירה אחת ----
+  A.minEdits = {};
+  A.minQ = '';
+  function minBoxHtml() {
+    const leaves = A.d.tables.Items.filter(i => !i.archived && isLeaf(i.id));
+    const words = norm(A.minQ).split(' ').filter(Boolean);
+    const match = i => !words.length || words.every(w => norm(i.name + ' ' + (i.aliases || '') + ' ' + pathOf(i.id).map(p => p.name).join(' ')).indexOf(w) >= 0);
+    const groups = {};
+    leaves.filter(match).forEach(i => { const k = pathOf(i.id).map(p => p.name).join(' › ') || TA.noCategory; (groups[k] = groups[k] || []).push(i); });
+    const n = Object.keys(A.minEdits).length;
+    const val = i => (A.minEdits[i.id] !== undefined ? A.minEdits[i.id] : i.minQty === null || i.minQty === undefined ? '' : i.minQty);
+    return '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sMin) + '</h2><div class="hint" style="margin-bottom:8px">' + esc(TA.sMinHint) + '</div>' +
+      '<div class="btns" style="margin-bottom:8px"><input class="in" id="minQ" placeholder="' + esc(TA.sMinSearch) + '" value="' + esc(A.minQ) + '" style="max-width:260px">' +
+      '<button class="btn p" data-a="minSave"' + (n ? '' : ' disabled') + '>' + esc(fmt(TA.sMinSave, { n })) + '</button>' +
+      (n ? '<button class="btn" data-a="minUndo">' + esc(TA.cancel) + '</button>' : '') + '</div>' +
+      '<div style="max-height:520px;overflow:auto"><table><tr><th>' + esc(TA.cItem) + '</th><th>' + esc(TA.sMinStock) + '</th><th>' + esc(TA.sMinCol) + '</th></tr>' +
+      Object.keys(groups).sort().map(g => '<tr class="dsec"><td colspan="2"><b>' + esc(g) + '</b></td><td style="white-space:nowrap"><span class="small muted">' + esc(TA.sMinAll) + '</span> ' +
+        '<input class="in" type="number" min="0" data-minall="' + esc(g) + '" style="width:80px"> <button class="btn sm" data-a="minApply" data-g="' + esc(g) + '">' + esc(TA.sMinApply) + '</button></td></tr>' +
+        groups[g].map(i => '<tr' + (A.minEdits[i.id] !== undefined ? ' class="sel"' : '') + '><td>' + esc(i.name) + '</td><td class="small">' + esc(num(warehouseQty(i.id)) + ' ' + unitLabel(i.id)) + '</td>' +
+          '<td><input class="in" type="number" min="0" data-min="' + i.id + '" value="' + esc(val(i)) + '" style="width:90px"></td></tr>').join('')).join('') +
+      '</table></div></div>';
+  }
+  // הקלדה: שומרים בצד (בלי לצייר מחדש – המקלדת נשארת), מציירים כשיוצאים מהשדה
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (!t.dataset) return;
+    if (t.dataset.min) {
+      const it = item(t.dataset.min);
+      const orig = it && (it.minQty === null || it.minQty === undefined ? '' : String(it.minQty));
+      if (t.value === orig) delete A.minEdits[t.dataset.min]; else A.minEdits[t.dataset.min] = t.value;
+      const b = document.querySelector('[data-a="minSave"]');
+      if (b) { const n = Object.keys(A.minEdits).length; b.disabled = !n; b.textContent = fmt(TA.sMinSave, { n }); }
+    } else if (t.id === 'minQ') {
+      A.minQ = t.value;
+      clearTimeout(A.minQT);
+      A.minQT = setTimeout(() => { const pos = t.selectionStart; render(); const q = document.getElementById('minQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 300);
+    }
+  });
+  const minApply = el => {
+    const g = el.dataset.g;
+    const inp = [...document.querySelectorAll('[data-minall]')].find(x => x.dataset.minall === g);
+    if (!inp || inp.value === '') return;
+    document.querySelectorAll('[data-min]').forEach(x => {
+      const it = item(x.dataset.min);
+      if ((pathOf(it.id).map(p => p.name).join(' › ') || TA.noCategory) !== g) return;
+      A.minEdits[it.id] = inp.value;
+    });
+    render();
+  };
+  const minUndo = () => { A.minEdits = {}; render(); };
+  const minSave = () => {
+    const rows = Object.keys(A.minEdits).map(id => ({ id, minQty: A.minEdits[id] === '' ? null : Number(A.minEdits[id]) }));
+    if (!rows.length) return;
+    if (rows.some(r => r.minQty !== null && !(r.minQty >= 0))) return toast(TA.badQty, true);
+    const edits = A.minEdits;
+    A.minEdits = {};
+    optimistic('admin.items.minBatch', { rows }, d => {
+      rows.forEach(r => { const x = d.tables.Items.find(i => i.id === r.id); if (x) x.minQty = r.minQty; });
+    }, () => toast(fmt(TA.sMinSaved, { n: rows.length })));
+    void edits;
+  };
+
   VIEW.settings = () => {
     const s = A.d.settings;
     const admins = A.d.tables.People.filter(p => p.role === 'admin' && !p.archived);
@@ -1440,6 +1502,7 @@
       '<label>' + esc(TA.sCompany) + '</label><input class="in" id="s_companyName" value="' + esc(s.companyName) + '">' +
       '<label>' + esc(TA.sCompanyDetails) + '</label><textarea class="in" id="s_companyDetails" rows="3" placeholder="' + esc(TA.sCompanyDetailsHint) + '">' + esc(s.companyDetails || '') + '</textarea>' +
       '</div><div class="btns" style="margin-top:12px"><button class="btn p" data-a="saveSettings">' + esc(TA.save) + '</button></div></div>' +
+      minBoxHtml() +
       '<div class="box" style="margin-top:12px"><h2 style="margin-top:0">' + esc(TA.sAdmins) + ' · ' + esc(TA.sRecipients) + '</h2><div class="hint" style="margin-bottom:8px">' + esc(TA.sRecipientsHint) + '</div>' +
       '<table><tr><th>' + esc(TA.fName) + '</th><th>' + esc(TA.fEmail) + '</th><th>' + esc(TA.fAlerts) + '</th></tr>' +
       admins.map(p => '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.email) + '</td><td><input type="checkbox" data-a="toggleAlerts" data-id="' + p.id + '"' + (p.alerts ? ' checked' : '') + '></td></tr>').join('') +
@@ -1827,6 +1890,9 @@
   }
 
   const H = {};
+  H.minApply = el => minApply(el);
+  H.minUndo = () => minUndo();
+  H.minSave = () => minSave();
 
   // ==================== מחירון ספק, הזמנה בטיוטה, בחירה ====================
   const netOf = (list, d) => Math.round(Number(list) * (1 - (Number(d) || 0) / 100) * 100) / 100;
