@@ -320,7 +320,10 @@
     return top(d.type, true) + '<main class="body"><div class="fdoc"><b style="font-size:19px;color:var(--brown)">' + esc(d.type) + '</b>' + (a.plate ? '<div class="plate">' + esc(a.plate) + '</div>' : '') +
       '<div style="text-align:center;font-weight:700">' + esc([a.name, a.model, a.year].filter(Boolean).join(' · ')) + '</div>' +
       (d.to ? '<div class="until">בתוקף עד<b>' + fd(d.to) + '</b></div>' : '') + (d.company ? '<div class="hint" style="text-align:center">' + esc(d.company) + (d.number ? ' · ' + esc(d.number) : '') + '</div>' : '') + '</div>' +
-      (d.url ? '<a class="photobtn" href="' + esc(d.url) + '" target="_blank" rel="noopener">' + IC.file + 'פתיחת המסמך</a>' : '<div class="banner info"><span class="grow">עוד לא צורף צילום</span></div>') + '</main>';
+      (d.url ? '<a class="photobtn" href="' + esc(d.url) + '" target="_blank" rel="noopener">' + IC.file + 'פתיחת המסמך</a>'
+        : (store.get('fdocSent') || {})[d.id] && !(v.photos || []).length ? '<div class="banner info"><span class="grow">הצילום נשלח – יופיע כאן תוך כמה דקות</span></div>'
+        : '<div class="banner info"><span class="grow">עוד לא צורף צילום</span></div>' + FA.photosHtml(v).replace(/<div class="label">[^<]*<\/div>/, '') +
+          '') + '</main>' + (!d.url && (v.photos || []).length ? bbar('<button class="go" data-a="fDocSend">שליחת הצילום</button>') : '');
   };
 
   // ---------- תחזוקה בכל רגע ----------
@@ -404,6 +407,19 @@
   H.fFault = el => go({ v: 'ffault', asset: el.dataset.id || (F().mine.length === 1 ? F().mine[0] : '') });
   H.fEvent = el => go({ v: 'fevent', id: el.dataset.id });
   H.fDoc = el => go({ v: 'fdoc', doc: el.dataset.id, asset: el.dataset.asset });
+  // צילום מסמך (למשל רישיון שחודש): עולה ברקע כמו צילומי תקלה, ונקשר למסמך לפי המפתח adoc:<מזהה>
+  H.fDocSend = () => {
+    const v = cur();
+    const a = asset(v.asset) || {};
+    const d = (a.docs || []).find(x => x.id === v.doc);
+    if (!d || !(v.photos || []).length) return;
+    sendPhotos(v, 'adoc:' + d.id, d.type + ' · ' + a.name);
+    const sent = store.get('fdocSent') || {};
+    sent[d.id] = Date.now();
+    store.set('fdocSent', sent);
+    toast('ok', 'הצילום נשלח');
+    render();
+  };
   H.fFix = el => go({ v: 'ffix', rid: el.dataset.id, asset: el.dataset.asset });
   H.fNote = el => go({ v: 'fnote', id: cur().id, mode: el.dataset.mode });
   H.fShowAll = () => { cur().all = true; render(); };

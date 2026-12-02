@@ -246,11 +246,18 @@
     const soon = Number((A.d.settings || {}).fleetDocDays) || 30;
     return n < 0 ? ['פג', 'r'] : n <= soon ? ['עוד ' + n + ' ימים', 'y'] : ['בתוקף', 'g'];
   }
+  // הקובץ של המסמך: מה שנשמר במסמך, ואם אין – צילום אחרון שעלה מהטלפון (מסמכים עם המפתח adoc:<מזהה>)
+  function docUrl(d) {
+    if (d.url) return d.url;
+    const ups = tb('Docs').filter(x => x.clientKey === 'adoc:' + d.id && x.url && !x.archived).sort((x, y) => (x.at < y.at ? 1 : -1));
+    return ups.length ? ups[0].url : '';
+  }
   function docRow(d, inAsset) {
     const st = docState(d);
     return '<tr class="' + (d.hist ? 'arch' : '') + '">' + (inAsset ? '' : '<td><b>' + esc(aName(d.assetId)) + '</b></td>') + '<td>' + esc(typeName(d.typeId)) + '</td><td>' + (d.to ? fd(d.to) : '') + '</td>' +
       (inAsset ? '' : '<td>' + esc(d.company) + '</td><td>' + esc(d.number) + '</td>') + '<td>' + (st[0] ? tag(st[0], st[1]) : '') + '</td><td>' +
-      (d.url ? '<a class="link" href="' + esc(d.url) + '" target="_blank" rel="noopener">קובץ</a>' : '') + '</td><td class="btns">' +
+      (docUrl(d) ? '<a class="link" href="' + esc(docUrl(d)) + '" target="_blank" rel="noopener">קובץ</a>'
+        : d.hist || d.notNeeded || !window.ENGINE ? '' : '<label class="link" style="cursor:pointer;white-space:nowrap">צרף קובץ<input type="file" accept="application/pdf,image/*" multiple data-fdocfile="' + d.id + '" hidden></label>') + '</td><td class="btns">' +
       (d.hist ? '' : btn('חידוש', 'fDocRenew', ' data-id="' + d.id + '"', 'sm') + btn('עריכה', 'fDocEdit', ' data-id="' + d.id + '"', 'sm')) + '</td></tr>';
   }
   V.docs = p => {
@@ -605,8 +612,20 @@
   };
   H.fDocType = el => docTypeForm(el.dataset.id ? Object.assign({}, byId('DocTypes', el.dataset.id)) : null);
 
-  document.addEventListener('change', e => {
+  document.addEventListener('change', async e => {
     const t = e.target;
+    // צירוף קובץ למסמך: עולה לדרייב, נרשם במסמכים, והקישור נשמר במסמך עצמו
+    if (t.dataset && t.dataset.fdocfile && t.files && t.files.length) {
+      const d = byId('AssetDocs', t.dataset.fdocfile);
+      if (!d) return;
+      const files = [...t.files];
+      t.value = '';
+      toast('מעלה את הקובץ…');
+      const name = typeName(d.typeId) + ' · ' + aName(d.assetId) + (d.to ? ' · עד ' + fd(d.to) : '') + ' · ' + A.d.me.name + ' · ' + new Date().toLocaleDateString('he-IL');
+      const ups = await AP.uploadFiles(files, name, { quiet: true }, () => ({ kind: 'fleet', clientKey: 'adoc:' + d.id }));
+      if (ups.length) await mutate('admin.fleet.doc', { doc: { id: d.id, url: ups[0].url } }, 'הקובץ צורף');
+      return;
+    }
     if (t.dataset.fs) mutate('admin.settings.save', { values: { [t.dataset.fs]: t.value } }, 'נשמר');
     if (t.dataset.fa) {
       let ch = {};

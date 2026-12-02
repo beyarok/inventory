@@ -1894,6 +1894,12 @@ function fleetField_(me) {
   sum.assets.forEach(s => { bySum[s.id] = s; });
   const rnames = {};
   routine.forEach(r => { rnames[r.id] = r.name; });
+  // צילום מסמך שעלה מהטלפון (Docs עם המפתח adoc:<מזהה המסמך>) – האחרון קובע, אם במסמך עצמו אין קישור
+  const docFiles = {}, docFileAt = {};
+  Db.all('Docs').forEach(x => {
+    const m = /^adoc:(.+)$/.exec(String(x.clientKey || ''));
+    if (m && x.url && !(docFileAt[m[1]] > String(x.at))) { docFiles[m[1]] = x.url; docFileAt[m[1]] = String(x.at); }
+  });
   // כל כלי עם כרטיס מלא: גם עובד מחליף יכול לדווח על כלי של מישהו אחר
   const assets = all.map(a => {
     const s = bySum[a.id] || {};
@@ -1910,7 +1916,7 @@ function fleetField_(me) {
       plan: p ? Object.assign({ name: p.name }, fleetPlanState_(p, cur ? cur.value : null, today)) : null,
       routine: fleetRoutineState_(a, readings[a.id], maint[a.id], routine, today, people),
       docs: fleetCurrentDocs_(a.id).filter(d => !d.notNeeded).map(d => ({ id: d.id, type: (types[d.typeId] || {}).name || '',
-        number: d.number, company: d.company, to: d.to, url: d.url })),
+        number: d.number, company: d.company, to: d.to, url: d.url || docFiles[d.id] || '' })),
       recent: recent.slice(0, 6) };
   });
   const rounds = sum.rounds.map(r => {

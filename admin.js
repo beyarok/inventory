@@ -3061,13 +3061,20 @@
     const inp = e.target.closest && e.target.closest('input[data-attach]');
     if (!inp || !inp.files.length || !window.ENGINE) return;
     const o = A.ix.orders[inp.dataset.attach];
-    const files = [...inp.files];
     const sup = (A.ix.sups[o.supplierId] || {}).name || '';
     const base = fmt(TA.attachName, { number: o.number, supplier: sup, who: A.d.me.name, date: new Date().toLocaleDateString('he-IL') });
+    await uploadFiles([...inp.files], base, {}, up => ({ kind: 'order', orderId: o.id }));
+  });
+  // מעלה קבצים ל-Drive (כל PDF כמו שהוא; כל התמונות יחד – PDF אחד) ורושם כל אחד במסמכים.
+  // extra(up) = שדות נוספים לרישום; מחזיר את מה שעלה [{fileId, url, name}]
+  async function uploadFiles(files, base, opts, extra) {
+    const done = [];
+    if (!window.ENGINE) return done;
     saving++; syncState();
     try {
       const pdfs = files.filter(f => f.type === 'application/pdf');
       const imgs = files.filter(f => f.type.indexOf('image/') === 0);
+      if (!pdfs.length && !imgs.length) { toast(TA.error, true); return done; }
       const jobs = pdfs.map(f => ({ pdf: f }));
       if (imgs.length) jobs.push({ imgs });
       for (const j of jobs) {
@@ -3076,14 +3083,17 @@
         else payload.images = await Promise.all(j.imgs.map(shrinkImg));
         const r = await window.ENGINE.uploadDoc(payload);
         if (!r.ok) { toast(r.error || TA.error, true); continue; }
-        await mutate('admin.doc.add', { doc: { fileId: r.data.fileId, url: r.data.url, name: payload.name, kind: 'order', orderId: o.id } }, TA.docAttached);
+        const up = { fileId: r.data.fileId, url: r.data.url, name: payload.name };
+        await mutate('admin.doc.add', { doc: Object.assign({ fileId: up.fileId, url: up.url, name: up.name }, extra(up)) }, (opts || {}).quiet ? null : TA.docAttached);
+        done.push(up);
       }
     } catch (err) {
       toast(TA.error, true);
     } finally {
       saving--; syncState();
     }
-  });
+    return done;
+  }
   function fileB64(f) {
     return new Promise((resolve, reject) => {
       const r = new FileReader();
@@ -3338,5 +3348,5 @@
   };
 
   // מה שמסך הצי (fleet-admin.js) משתמש בו – אותו מראה ואותה דרך שמירה כמו המלאי
-  window.AdminApp = { start, A, H, ICON, esc, fmt, modal, closeModal, confirmBox, mutate, toast, render, safeRender, fieldUrl };
+  window.AdminApp = { start, A, H, ICON, esc, fmt, modal, closeModal, confirmBox, mutate, toast, render, safeRender, fieldUrl, uploadFiles };
 })();
