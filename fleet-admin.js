@@ -246,6 +246,15 @@
     const soon = Number((A.d.settings || {}).fleetDocDays) || 30;
     return n < 0 ? ['פג', 'r'] : n <= soon ? ['עוד ' + n + ' ימים', 'y'] : ['בתוקף', 'g'];
   }
+  // צירוף קובץ למסמך: עולה לדרייב, נרשם במסמכים (adoc:<מזהה>), והקישור נשמר במסמך עצמו
+  async function attachDocFiles(id, files) {
+    const d = byId('AssetDocs', id);
+    if (!d || !files.length) return;
+    toast('מעלה את הקובץ…');
+    const name = typeName(d.typeId) + ' · ' + aName(d.assetId) + (d.to ? ' · עד ' + fd(d.to) : '') + ' · ' + A.d.me.name + ' · ' + new Date().toLocaleDateString('he-IL');
+    const ups = await AP.uploadFiles(files, name, { quiet: true }, () => ({ kind: 'fleet', clientKey: 'adoc:' + d.id }));
+    if (ups.length) await mutate('admin.fleet.doc', { doc: { id: d.id, url: ups[0].url } }, 'נשמר עם הקובץ');
+  }
   // הקובץ של המסמך: מה שנשמר במסמך, ואם אין – צילום אחרון שעלה מהטלפון (מסמכים עם המפתח adoc:<מזהה>)
   function docUrl(d) {
     if (d.url) return d.url;
@@ -282,17 +291,24 @@
       from = d.to && d.to >= today() ? addDays(d.to, 1) : today();
       to = addDays(addMonths(from, 12), -1);
     }
-    const onSave = v => {
-      const doc = { number: v.number, company: v.company, from: v.from, to: v.to, cost: numOrEmpty(v.cost), url: v.url, note: v.note };
+    const onSave = async v => {
+      const doc = { number: v.number, company: v.company, from: v.from, to: v.to, cost: numOrEmpty(v.cost), note: v.note };
       if (d.id && !renew) doc.id = d.id; else { doc.assetId = v.assetId || d.assetId; doc.typeId = v.typeId || d.typeId; }
-      return mutate('admin.fleet.doc', { doc }, renew ? 'חודש · הישן עבר להיסטוריה' : 'נשמר');
+      const fi = document.getElementById('fdocFiles');
+      const files = fi && fi.files ? [...fi.files] : [];
+      const r = await mutate('admin.fleet.doc', { doc }, files.length ? null : renew ? 'חודש · הישן עבר להיסטוריה' : 'נשמר');
+      // הקובץ עולה ברקע אחרי שהמסמך נשמר (החלון נסגר מיד)
+      const id = doc.id || (r && r.ok && r.data && r.data.id);
+      if (id && files.length) attachDocFiles(id, files);
+      return r;
     };
     const isNew = !d.id;
     formBox(renew ? 'חידוש · ' + t.name + ' · ' + aName(d.assetId) : isNew ? 'מסמך חדש' : 'עריכה · ' + t.name + ' · ' + aName(d.assetId), [
       isNew ? ['כלי', sel('assetId', assetOpts(d.assetId))] : null,
       isNew ? ['סוג', sel('typeId', opts(live('DocTypes').map(x => [x.id, x.name]), d.typeId))] : null,
       ['מתאריך', dateIn('from', from)], ['עד', dateIn('to', to)], ['חברה', inp('company', d.company)], ['מספר מסמך / פוליסה', inp('number', renew ? '' : d.number)],
-      ['עלות (לא חובה)', inp('cost', renew ? '' : d.cost, ' inputmode="decimal"')], ['קישור לקובץ', inp('url', renew ? '' : d.url, ' placeholder="https://drive…"')], ['הערות', area('note', renew ? '' : d.note)],
+      ['עלות (לא חובה)', inp('cost', renew ? '' : d.cost, ' inputmode="decimal"')], window.ENGINE ? ['קובץ', (!renew && docUrl(d) ? '<a class="link" href="' + esc(docUrl(d)) + '" target="_blank" rel="noopener">הקובץ הנוכחי</a> · להחליף: ' : '') +
+        '<input type="file" id="fdocFiles" accept="application/pdf,image/*" multiple>'] : null, ['הערות', area('note', renew ? '' : d.note)],
     ], onSave, { bottom: renew ? '<div class="muted small">הישן עובר להיסטוריה</div>' : '' });
   }
   const addDays = (s, n) => new Date(Date.parse(String(s).slice(0, 10)) + n * 864e5).toISOString().slice(0, 10);
@@ -616,14 +632,9 @@
     const t = e.target;
     // צירוף קובץ למסמך: עולה לדרייב, נרשם במסמכים, והקישור נשמר במסמך עצמו
     if (t.dataset && t.dataset.fdocfile && t.files && t.files.length) {
-      const d = byId('AssetDocs', t.dataset.fdocfile);
-      if (!d) return;
       const files = [...t.files];
       t.value = '';
-      toast('מעלה את הקובץ…');
-      const name = typeName(d.typeId) + ' · ' + aName(d.assetId) + (d.to ? ' · עד ' + fd(d.to) : '') + ' · ' + A.d.me.name + ' · ' + new Date().toLocaleDateString('he-IL');
-      const ups = await AP.uploadFiles(files, name, { quiet: true }, () => ({ kind: 'fleet', clientKey: 'adoc:' + d.id }));
-      if (ups.length) await mutate('admin.fleet.doc', { doc: { id: d.id, url: ups[0].url } }, 'הקובץ צורף');
+      attachDocFiles(t.dataset.fdocfile, files);
       return;
     }
     if (t.dataset.fs) mutate('admin.settings.save', { values: { [t.dataset.fs]: t.value } }, 'נשמר');
