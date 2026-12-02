@@ -146,6 +146,11 @@
     const fixesHtml = fixes.map(x => '<div style="padding:3px 0;border-bottom:1px solid #eee">' + (x.done ? '✓ <span class="muted">כבר נעשה:</span> ' + esc(x.f.why || '')
       : x.err ? '<span class="err">' + esc(x.err) + '</span>'
       : esc(x.f.why || '') + '<br><span class="muted">' + esc(x.text) + '</span>') + '</div>').join('');
+    const docLinks = (plan.docLinks || []).map(l => docLinkCheck(l));
+    const docLinksHtml = docLinks.map(x => '<div>' + (x.err ? '<span class="err">' + esc(x.err) + '</span>'
+      : x.done ? '✓ <span class="muted">' + esc(x.text) + ' – כבר מחובר</span>'
+      : x.skip ? '<span class="muted">' + esc(x.text) + ' – ' + esc(x.skip) + ' (לא נוגעים)</span>'
+      : esc(x.text) + ' ← <b>קובץ</b>') + '</div>').join('');
     const missing = plan.items.filter(x => found(x.name).length !== 1);
     h += (plan.items.length ? '<div class="box" style="margin-bottom:12px">' + plan.folders.length + ' קטגוריות · ' + plan.items.length + ' פריטים · ' +
       (missing.length ? '<b class="err">' + missing.length + ' לא נמצאו</b>' : 'כל הפריטים נמצאו') + '</div>' : '') +
@@ -161,6 +166,7 @@
       (links.length ? '<h2>שיוך פריט לא מוכר</h2><div class="box">' + linksHtml + '</div>' : '') +
       (edits.length ? '<h2>תיקון כמויות בהזמנות</h2><div class="box">' + editsHtml + '</div>' : '') +
       (fixes.length ? '<h2>תיקוני דיווחים (' + fixes.length + ')</h2><div class="box">' + fixesHtml + '</div>' : '') +
+      (docLinks.length ? '<h2>קבצים למסמכי הצי (' + docLinks.filter(x => !x.done && !x.skip && !x.err).length + ' לחיבור)</h2><div class="box">' + docLinksHtml + '</div>' : '') +
       (plan.items.length && plan.folders.length ? '<h2>לא בתוכנית – נשארים איפה שהם (' + left.length + ')</h2><div class="box">' + (left.length ? left.map(i => esc(i.name) + ' <span class="muted">(' + esc(X.pathOf(i.id).join(' › ') || 'ראשי') + ')</span>').join('<br>') : 'אין') + '</div>' : '') +
       (plan.removeEmptyOld ? '<div class="hint" style="margin:10px 0">תיקיות ישנות שיישארו ריקות – יוסרו (אפשר לשחזר מהארכיון). משפחות חדשות ריקות נשארות.</div>' : '') +
       '<div class="btns" style="margin-top:12px"><button class="btn p" id="go">בצע</button><button class="btn" id="other">קובץ אחר</button></div>' +
@@ -168,7 +174,7 @@
     main.innerHTML = h;
     document.getElementById('other').onclick = () => { plan = null; render(); };
     // שורה אחת שלא מתאימה = לא מבצעים כלום (כדי שלא ייעשה חצי תיקון)
-    const blocked = notes.some(x => x.err) || aliasRows.some(x => x.err) || fixes.some(x => x.err) || units.some(x => x.err) || moves.some(x => x.err) || edits.some(x => x.err) ||
+    const blocked = notes.some(x => x.err) || docLinks.some(x => x.err) || aliasRows.some(x => x.err) || fixes.some(x => x.err) || units.some(x => x.err) || moves.some(x => x.err) || edits.some(x => x.err) ||
       newItems.some(x => !x.exists && !x.folder) ||
       // שיוך לפריט שעוד לא קיים – בסדר רק אם הוא ייווצר באותה הרצה
       links.some(x => x.err && !(x.err.indexOf('לא נמצא פריט') === 0 && newItems.some(n => key(n.n.name) === key(x.u.item))));
@@ -291,6 +297,31 @@
   }
   // תיקון דיווח: reverse = ביטול תנועה קיימת לפי מספר; move = דיווח חדש (משיכה, העברה, ספירה, נהרס...).
   // key קבוע לכל שורה → נשלח כ-clientKey, והשרת לא רושם אותו פעמיים גם אם מריצים שוב.
+  // קובץ למסמך צי: {asset (מזהה מהגיליון), type, to | notNeeded, url}. מסמך שכבר יש לו קובץ אחר – לא נוגעים.
+  function docLinkCheck(l) {
+    const t = boot.data.tables;
+    const a = (t.Assets || []).find(x => x.legacyId === l.asset && !x.archived);
+    if (!a) return { l, err: 'לא נמצא כלי ' + l.asset };
+    const type = (t.DocTypes || []).find(x => key(x.name) === key(l.type));
+    if (!type) return { l, err: 'לא נמצא סוג מסמך: ' + l.type };
+    const text = l.asset + ' ' + (a.name || '') + ' · ' + type.name + (l.to ? ' עד ' + l.to.split('-').reverse().join('.') : l.notNeeded ? ' (לא נדרש)' : '');
+    if (!/^https:\/\/drive\.google\.com\//.test(l.url || '')) return { l, err: text + ': קישור לא תקין' };
+    if (l.add) {
+      // מסמך שלא הועבר מהגיליון (העברת בעלות, אחריות...) – נוסף רק אם אין עדיין מסמך כזה לכלי
+      const have = (t.AssetDocs || []).filter(d => d.assetId === a.id && d.typeId === type.id && !d.archived && !d.hist);
+      const label = text + (l.note ? ' (' + l.note + ')' : '') + ' – מסמך חדש';
+      if (have.some(d => d.url === l.url)) return { l, text: label, done: true };
+      if (have.length) return { l, text: label, skip: 'כבר יש מסמך כזה' };
+      return { l, a, type, text: label };
+    }
+    const docs = (t.AssetDocs || []).filter(d => d.assetId === a.id && d.typeId === type.id && !d.archived &&
+      (l.notNeeded ? d.notNeeded : String(d.to || '').slice(0, 10) === l.to));
+    if (docs.length !== 1) return { l, err: text + ': ' + (docs.length ? 'יש ' + docs.length + ' מסמכים כאלה' : 'המסמך לא נמצא במערכת') };
+    const d = docs[0];
+    if (d.url === l.url) return { l, d, text, done: true };
+    if (d.url) return { l, d, text, skip: 'יש כבר קובץ אחר' };
+    return { l, d, text };
+  }
   const TYPE_NAMES = { pull: 'לקיחה לפרויקט', transfer: 'העברה', count: 'ספירה', broken: 'נהרס', lost: 'אבד', found: 'נמצא' };
   function fixCheck(f) {
     const t = boot.data.tables;
@@ -513,6 +544,20 @@
         if (f.kind === 'reverse') await call({ action: 'admin.movement.reverse', id: f.id });
         else await call({ action: 'admin.movement.add', movement: x.req });
         say('✓ ' + (f.why || x.text));
+        await refresh();
+      }
+      // 8ב. קבצים למסמכי הצי
+      if ((plan.docLinks || []).length) {
+        let n = 0;
+        for (const l of plan.docLinks) {
+          const x = docLinkCheck(l);
+          if (x.err) { fail(x.err); return; }
+          if (x.done || x.skip) continue;
+          if (l.add) await call({ action: 'admin.fleet.doc', doc: { assetId: x.a.id, typeId: x.type.id, url: l.url, notNeeded: !!l.notNeeded, note: l.note || '' } });
+          else await call({ action: 'admin.fleet.doc', doc: { id: x.d.id, url: l.url } });
+          n++;
+        }
+        say('✓ קבצים חוברו ל-' + n + ' מסמכים');
         await refresh();
       }
       X = await refresh();
