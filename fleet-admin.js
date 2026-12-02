@@ -91,6 +91,19 @@
   const area = (k, v) => '<textarea class="in" data-k="' + k + '" rows="3">' + esc(v || '') + '</textarea>';
   const chk = (k, v) => '<input type="checkbox" data-k="' + k + '"' + (v ? ' checked' : '') + '>';
   const dateIn = (k, v) => inp(k, v ? String(v).slice(0, 10) : '', ' type="date"');
+  // קובץ – אותו שדה בכל מקום (מסמך, חשבונית): PDF או תמונות, עולה לדרייב ונשמר כקישור
+  const fileIn = k => window.ENGINE ? '<div class="btns" style="align-items:center"><label class="btn sm" style="cursor:pointer">' + AP.ICON.file + 'בחירת קובץ' +
+    '<input type="file" data-file="' + k + '" accept="application/pdf,image/*" multiple hidden></label><span class="muted small" data-filename="' + k + '">PDF או תמונה</span></div>' : '<span class="muted small">אין חיבור להעלאה</span>';
+  const pickedFiles = (root, k) => { const el = (root || document).querySelector('input[data-file="' + k + '"]'); return el && el.files ? [...el.files] : []; };
+  // מעלה את הקבצים שנבחרו ומחזיר קישור ('' אם לא נבחר כלום, null אם ההעלאה נכשלה)
+  async function uploadPicked(root, k, what, assetId) {
+    const files = pickedFiles(root, k);
+    if (!files.length) return '';
+    toast('מעלה את הקובץ…');
+    const name = what + ' · ' + aName(assetId) + ' · ' + A.d.me.name + ' · ' + new Date().toLocaleDateString('he-IL');
+    const ups = await AP.uploadFiles(files, name, { quiet: true }, () => ({ kind: 'fleet' }));
+    return ups.length ? ups[0].url : null;
+  }
   const numOrEmpty = v => (v === '' || v === undefined ? '' : Number(v));
   const save = (entity, record, msg) => mutate('admin.fleet.save', { entity, record }, msg);
 
@@ -294,8 +307,7 @@
     const onSave = async v => {
       const doc = { number: v.number, company: v.company, from: v.from, to: v.to, cost: numOrEmpty(v.cost), note: v.note };
       if (d.id && !renew) doc.id = d.id; else { doc.assetId = v.assetId || d.assetId; doc.typeId = v.typeId || d.typeId; }
-      const fi = document.getElementById('fdocFiles');
-      const files = fi && fi.files ? [...fi.files] : [];
+      const files = pickedFiles(null, 'doc');
       const r = await mutate('admin.fleet.doc', { doc }, files.length ? null : renew ? 'חודש · הישן עבר להיסטוריה' : 'נשמר');
       // הקובץ עולה ברקע אחרי שהמסמך נשמר (החלון נסגר מיד)
       const id = doc.id || (r && r.ok && r.data && r.data.id);
@@ -308,7 +320,7 @@
       isNew ? ['סוג', sel('typeId', opts(live('DocTypes').map(x => [x.id, x.name]), d.typeId))] : null,
       ['מתאריך', dateIn('from', from)], ['עד', dateIn('to', to)], ['חברה', inp('company', d.company)], ['מספר מסמך / פוליסה', inp('number', renew ? '' : d.number)],
       ['עלות (לא חובה)', inp('cost', renew ? '' : d.cost, ' inputmode="decimal"')], window.ENGINE ? ['קובץ', (!renew && docUrl(d) ? '<a class="link" href="' + esc(docUrl(d)) + '" target="_blank" rel="noopener">הקובץ הנוכחי</a> · להחליף: ' : '') +
-        '<input type="file" id="fdocFiles" accept="application/pdf,image/*" multiple>'] : null, ['הערות', area('note', renew ? '' : d.note)],
+        fileIn('doc')] : null, ['הערות', area('note', renew ? '' : d.note)],
     ], onSave, { bottom: renew ? '<div class="muted small">הישן עובר להיסטוריה</div>' : '' });
   }
   const addDays = (s, n) => new Date(Date.parse(String(s).slice(0, 10)) + n * 864e5).toISOString().slice(0, 10);
@@ -350,8 +362,8 @@
       (closed ? '' : '<label>הפעולה הבאה</label>' + inp('nextAction', e.nextAction, ' placeholder="לדוגמה: לתאם מנוף ולוודא שהמוסך מוכן"') + '<label>מי</label>' + inp('nextBy', e.nextBy) + '<label>עד מתי</label>' + dateIn('nextDue', e.nextDue) +
         '<label>מוסך</label>' + sel('garageId', garageOpts(e.garageId)) + '<label>מתי במוסך</label>' + dateIn('plannedAt', e.plannedAt)) +
       '<label>' + (closed ? 'הוספה' : 'עדכון') + '</label>' + area('text', '') +
-      (closed ? '<label>חשבונית (קישור)</label>' + inp('invoiceUrl', '') + '<label>עלות ₪</label>' + inp('cost', '', ' inputmode="decimal"') : '<label>הכלי</label>' + sel('down', opts([['', 'בלי שינוי'], ['1', 'מושבת'], ['0', 'יכול לעבוד']], '')) +
-        '<label>עלות ₪</label>' + inp('cost', '', ' inputmode="decimal"') + '<label>חשבונית (קישור)</label>' + inp('invoiceUrl', '') +
+      (closed ? '<label>חשבונית</label>' + fileIn('inv') + '<label>עלות ₪</label>' + inp('cost', '', ' inputmode="decimal"') : '<label>הכלי</label>' + sel('down', opts([['', 'בלי שינוי'], ['1', 'מושבת'], ['0', 'יכול לעבוד']], '')) +
+        '<label>עלות ₪</label>' + inp('cost', '', ' inputmode="decimal"') + '<label>חשבונית</label>' + fileIn('inv') +
         (byId('Assets', e.assetId) && byId('Assets', e.assetId).meter ? '<label>קריאה בסגירה</label>' + inp('reading', '', ' inputmode="decimal"') : '')) + '</div>' +
       '<div id="ferr" class="err"></div><div class="foot">' +
       (closed ? '<button class="btn p" data-r="invoice">שמירה</button><button class="btn" data-r="reopen">פתיחה מחדש</button>'
@@ -365,23 +377,29 @@
       const err = m => { bg.querySelector('#ferr').textContent = m; };
       let r;
       b.disabled = true;
+      // החשבונית עולה קודם (אם נבחרה), והקישור נשמר עם העדכון
+      let invUrl = '';
+      if (b.dataset.r !== 'reopen' && pickedFiles(bg, 'inv').length) {
+        invUrl = await uploadPicked(bg, 'inv', 'חשבונית' + (e.number ? ' #' + e.number : ''), e.assetId);
+        if (invUrl === null) { b.disabled = false; return err('הקובץ לא עלה – נסה שוב'); }
+      }
       if (b.dataset.r === 'save') {
         const upd = { id, nextAction: val('nextAction'), nextBy: val('nextBy'), nextDue: val('nextDue'), garageId: val('garageId'), plannedAt: val('plannedAt') };
         if (upd.garageId && e.status === 'open') upd.status = 'work';
         r = await mutate('admin.fleet.event', { event: upd }, null);
         const down = val('down');
-        if (r.ok && (val('text') || down || val('invoiceUrl') || val('cost'))) {
+        if (r.ok && (val('text') || down || invUrl || val('cost'))) {
           if (val('text') || down) r = await mutate('admin.fleet.note', { note: { eventId: id, kind: 'note', text: val('text'), down: down === '' ? undefined : down === '1' } }, null);
-          if (r.ok && (val('invoiceUrl') || val('cost'))) r = await mutate('admin.fleet.note', { note: { eventId: id, kind: 'invoice', invoiceUrl: val('invoiceUrl'), cost: val('cost') } }, null);
+          if (r.ok && (invUrl || val('cost'))) r = await mutate('admin.fleet.note', { note: { eventId: id, kind: 'invoice', invoiceUrl: invUrl, cost: val('cost') } }, null);
         }
         if (r.ok) toast('נשמר');
       } else if (b.dataset.r === 'close') {
         if (!val('text')) { b.disabled = false; return err('כתוב מה נעשה'); }
         r = await mutate('admin.fleet.event', { event: { id, status: 'closed', done: val('text'), garageId: val('garageId'), cost: numOrEmpty(val('cost')) === '' ? undefined : (Number(e.cost) || 0) + Number(val('cost')),
-          invoiceUrl: val('invoiceUrl') || undefined, reading: numOrEmpty(val('reading')) === '' ? undefined : Number(val('reading')) } }, 'נסגרה');
+          invoiceUrl: invUrl || undefined, reading: numOrEmpty(val('reading')) === '' ? undefined : Number(val('reading')) } }, 'נסגרה');
       } else if (b.dataset.r === 'invoice') {
-        if (!val('text') && !val('invoiceUrl') && !val('cost')) { b.disabled = false; return err('אין מה לשמור'); }
-        r = val('invoiceUrl') || val('cost') ? await mutate('admin.fleet.note', { note: { eventId: id, kind: 'invoice', text: val('text'), invoiceUrl: val('invoiceUrl'), cost: val('cost') } }, 'נשמר') : { ok: true };
+        if (!val('text') && !invUrl && !val('cost')) { b.disabled = false; return err('אין מה לשמור'); }
+        r = invUrl || val('cost') ? await mutate('admin.fleet.note', { note: { eventId: id, kind: 'invoice', text: val('text'), invoiceUrl: invUrl, cost: val('cost') } }, 'נשמר') : { ok: true };
       } else if (b.dataset.r === 'reopen') {
         if (!val('text')) { b.disabled = false; return err('כתוב מה קרה'); }
         r = await mutate('admin.fleet.note', { note: { eventId: id, kind: 'reopen', text: val('text') } }, 'נפתחה מחדש');
@@ -392,13 +410,17 @@
   }
 
   function directForm(assetId, type) {
-    const onSave = v => mutate('admin.fleet.event', { event: { assetId: v.assetId, type: v.type, text: v.text, status: v.status, at: v.date, doneAt: v.status === 'closed' ? v.date : undefined,
-      garageId: v.garageId, cost: numOrEmpty(v.cost) === '' ? undefined : Number(v.cost), reading: numOrEmpty(v.reading) === '' ? undefined : Number(v.reading), invoiceUrl: v.invoiceUrl, down: v.down } }, 'נשמר');
+    const onSave = async v => {
+      const invUrl = await uploadPicked(null, 'inv', 'חשבונית · ' + (ETYPE[v.type] || ''), v.assetId);
+      if (invUrl === null) return { ok: false, error: 'הקובץ לא עלה – נסה שוב' };
+      return mutate('admin.fleet.event', { event: { assetId: v.assetId, type: v.type, text: v.text, status: v.status, at: v.date, doneAt: v.status === 'closed' ? v.date : undefined,
+      garageId: v.garageId, cost: numOrEmpty(v.cost) === '' ? undefined : Number(v.cost), reading: numOrEmpty(v.reading) === '' ? undefined : Number(v.reading), invoiceUrl: invUrl || undefined, down: v.down } }, 'נשמר');
+    };
     formBox('רישום טיפול / תיקון', [
       ['כלי', sel('assetId', assetOpts(assetId))], ['סוג', sel('type', opts(Object.entries(ETYPE), type || 'repair'))], ['מה', area('text', '')],
       ['מצב', sel('status', opts([['closed', 'בוצע'], ['work', 'בטיפול'], ['open', 'פתוח']], 'closed'))], ['מושבת', chk('down', false)], ['תאריך', dateIn('date', today())],
       ['מוסך', sel('garageId', garageOpts((byId('Assets', assetId) || {}).garageId))], ['עלות ₪', inp('cost', '', ' inputmode="decimal"')], ['קריאה', inp('reading', '', ' inputmode="decimal"')],
-      ['חשבונית (קישור)', inp('invoiceUrl', '')],
+      ['חשבונית', fileIn('inv')],
     ], onSave, { wide: true });
   }
 
@@ -428,11 +450,15 @@
     if (!p) return;
     const a = byId('Assets', p.assetId) || {};
     const s = sumOf(p.assetId) || {};
-    const onSave = v => mutate('admin.fleet.event', { event: { assetId: p.assetId, type: 'service', status: 'closed', planId, text: p.name, at: v.date, doneAt: v.date,
-      reading: numOrEmpty(v.reading) === '' ? undefined : Number(v.reading), garageId: v.garageId, cost: numOrEmpty(v.cost) === '' ? undefined : Number(v.cost), invoiceUrl: v.invoiceUrl, done: v.done } }, 'נשמר');
+    const onSave = async v => {
+      const invUrl = await uploadPicked(null, 'inv', 'חשבונית · ' + p.name, p.assetId);
+      if (invUrl === null) return { ok: false, error: 'הקובץ לא עלה – נסה שוב' };
+      return mutate('admin.fleet.event', { event: { assetId: p.assetId, type: 'service', status: 'closed', planId, text: p.name, at: v.date, doneAt: v.date,
+      reading: numOrEmpty(v.reading) === '' ? undefined : Number(v.reading), garageId: v.garageId, cost: numOrEmpty(v.cost) === '' ? undefined : Number(v.cost), invoiceUrl: invUrl || undefined, done: v.done } }, 'נשמר');
+    };
     formBox(p.name + ' · ' + aName(p.assetId), [
       ['תאריך', dateIn('date', today())], ['קריאה בזמן הטיפול', inp('reading', s.reading !== null && s.reading !== undefined ? s.reading : '', ' inputmode="decimal"')], ['מוסך', sel('garageId', garageOpts(a.garageId))],
-      ['עלות ₪', inp('cost', '', ' inputmode="decimal"')], ['חשבונית (קישור)', inp('invoiceUrl', '')], ['מה נעשה', area('done', '')],
+      ['עלות ₪', inp('cost', '', ' inputmode="decimal"')], ['חשבונית', fileIn('inv')], ['מה נעשה', area('done', '')],
     ], onSave, { bottom: '<div class="muted small">גם לטיפול ישן – התאריך והקריאה שלו</div>' });
   }
 
@@ -630,6 +656,12 @@
 
   document.addEventListener('change', async e => {
     const t = e.target;
+    // שדה קובץ: מציגים מה נבחר
+    if (t.dataset && t.dataset.file) {
+      const sp = t.closest('.btns') && t.closest('.btns').querySelector('[data-filename]');
+      if (sp) sp.textContent = t.files.length ? [...t.files].map(f => f.name).join(', ') : 'PDF או תמונה';
+      return;
+    }
     // צירוף קובץ למסמך: עולה לדרייב, נרשם במסמכים, והקישור נשמר במסמך עצמו
     if (t.dataset && t.dataset.fdocfile && t.files && t.files.length) {
       const files = [...t.files];
