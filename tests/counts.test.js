@@ -32,7 +32,8 @@ function load() {
   vm.createContext(ctx);
   const src = fs.readFileSync(path.join(__dirname, '..', 'v2', 'core.js'), 'utf8');
   const counts = fs.readFileSync(path.join(__dirname, '..', 'v2', 'counts.js'), 'utf8');
-  vm.runInContext(src + '\n' + counts + '\n;this.__x = { saveRecord_, recordMovement_, Model, countSubmit_, countApprove_, countReturn_, countUndo_ };', ctx);
+  const purchase = fs.readFileSync(path.join(__dirname, '..', 'v2', 'purchase.js'), 'utf8');
+  vm.runInContext(src + '\n' + counts + '\n' + purchase + '\n;this.__x = { saveRecord_, recordMovement_, Model, countSubmit_, countApprove_, countReturn_, countUndo_, reverseMovement_, setPurchasePrice_ };', ctx);
   return ctx;
 }
 
@@ -110,6 +111,23 @@ test('החזרה לסופר: ספירה חדשה מחליפה את שחזרה', 
   s.x.countReturn_(id, boss);
   s.send([{ i: s.a.id, n: 100, w: 100 }], 'k2');
   assert.deepStrictEqual(s.db.all('Counts').map(c => c.status), ['replaced', 'pending']);
+});
+test('קנייה ישר לפרויקט: תנועה אחת, המחסן לא זז, מחיר נשמר, ואפשר להחזיר עודף', () => {
+  const s = setup();
+  const n = s.db.all('Movements').length;
+  const { id } = s.x.recordMovement_({ type: 'purchase', itemId: s.a.id, qty: 10, from: '', to: 'X', projectId: s.pr.id }, alon, false);
+  assert.strictEqual(s.db.all('Movements').length, n + 1);
+  assert.strictEqual(s.q(s.a), 100);
+  s.x.setPurchasePrice_(id, 118, true, '', boss);
+  assert.strictEqual(s.db.byId('Movements', id).unitPrice, 100);
+  const pulls = () => { s.x.Model.reset(); return s.x.Model.pullsOf(alon.id).map(p => p.qty).join(); };
+  assert.strictEqual(pulls(), '10');
+  s.x.recordMovement_({ type: 'return_surplus', itemId: s.a.id, qty: 4, from: 'X', to: s.L, projectId: s.pr.id }, alon, false);
+  assert.strictEqual(pulls(), '6');
+  assert.strictEqual(s.q(s.a), 104);
+  s.x.reverseMovement_(id, alon, false);
+  assert.strictEqual(pulls(), '');
+  throws(() => s.x.recordMovement_({ type: 'purchase', itemId: s.a.id, qty: 1, from: '', to: 'X', projectId: '' }, alon, false));
 });
 test('קלט לא תקין נדחה', () => {
   const s = setup();

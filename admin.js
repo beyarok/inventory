@@ -658,6 +658,9 @@
   const NEAR = 1.5;
   const nearMin = (it, w) => hasMin(it) && it.minQty > 0 && w >= it.minQty && w < it.minQty * NEAR;
 
+  // יצא לפרויקט: משיכה ממחסן, או קנייה בחנות ישר לפרויקט
+  const isOut = m => m.type === 'pull' || (m.type === 'purchase' && m.to === 'X');
+
   // "משך לפרויקטים פתוחים" – אותו חישוב כמו בשרת
   function pullsOf(personId) {
     const open = {};
@@ -666,11 +669,11 @@
     const g = {};
     A.d.tables.Movements.forEach(m => {
       if (m.byPersonId !== personId || A.ix.reversed[m.id] || !open[m.projectId] || !m.itemId) return;
-      if (m.type !== 'pull' && m.type !== 'return_surplus') return;
+      if (!isOut(m) && m.type !== 'return_surplus') return;
       if (m.type === 'pull' && String(m.from).indexOf('P:') === 0) return; // "השתמשתי"
       const k = m.projectId + '|' + m.itemId;
       g[k] = g[k] || { projectId: m.projectId, itemId: m.itemId, qty: 0 };
-      g[k].qty += m.type === 'pull' ? m.qty : -m.qty;
+      g[k].qty += isOut(m) ? m.qty : -m.qty;
     });
     return Object.keys(g).map(k => g[k]).filter(x => x.qty > 0);
   }
@@ -1135,9 +1138,11 @@
   }
   // משיכות והחזרות עודפים שלא בוטלו: [{m, sign}]
   function consumption(filter) {
-    return A.d.tables.Movements.filter(m => (m.type === 'pull' || m.type === 'return_surplus') && m.itemId &&
-      !A.ix.reversed[m.id] && filter(m)).map(m => ({ m, sign: m.type === 'pull' ? 1 : -1 }));
+    return A.d.tables.Movements.filter(m => (isOut(m) || m.type === 'return_surplus') && m.itemId &&
+      !A.ix.reversed[m.id] && filter(m)).map(m => ({ m, sign: isOut(m) ? 1 : -1 }));
   }
+  // קנייה ישר לפרויקט – לפי מה ששולם; כל השאר לפי שווי הפריט
+  const unitCost = m => (m.type === 'purchase' && m.unitPrice !== null && m.unitPrice !== '' && m.unitPrice !== undefined ? Number(m.unitPrice) : valueOf(m.itemId));
   const moveTime = m => Date.parse(m.clientAt || m.at);
   const bar = (n, max) => '<div class="hbar"><div style="width:' + (max > 0 && n > 0 ? Math.max(1, n / max * 100) : 0) + '%"></div></div>';
 
@@ -1165,16 +1170,17 @@
     const byItem = {};
     let total = 0, month = 0;
     rows.forEach(({ m, sign }) => {
-      const b = byItem[m.itemId] = byItem[m.itemId] || { qty: 0, people: {} };
+      const b = byItem[m.itemId] = byItem[m.itemId] || { qty: 0, cost: 0, people: {} };
       b.qty += sign * m.qty;
       if (sign > 0) b.people[m.byPersonId] = (b.people[m.byPersonId] || 0) + m.qty;
-      const cost = sign * m.qty * valueOf(m.itemId);
+      const cost = sign * m.qty * unitCost(m);
       total += cost;
+      b.cost += cost;
       if (moveTime(m) >= monthStart.getTime()) month += cost;
     });
     const tools = assigned.reduce((s, c) => s + Object.keys(A.d.stock).reduce((t, id) =>
       t + (item(id) && kindOf(id) === 'tool' ? Math.max(0, (A.d.stock[id]['L:' + c.containerId] || 0)) : 0), 0), 0);
-    const items = Object.keys(byItem).filter(id => byItem[id].qty > 0).sort((a, b) => byItem[b].qty * valueOf(b) - byItem[a].qty * valueOf(a));
+    const items = Object.keys(byItem).filter(id => byItem[id].qty > 0).sort((a, b) => byItem[b].cost - byItem[a].cost);
     return '<div class="box"><div class="btns" style="justify-content:space-between"><h2 style="margin:0">' + esc(p.name) +
       (p.status === 'closed' ? ' <span class="tag">' + esc(TA.closedProjects) + '</span>' : '') + '</h2><div class="btns">' +
       '<button class="btn" data-a="editProject">' + esc(TA.edit) + '</button>' +
@@ -1193,7 +1199,7 @@
         items.map(id => {
           const b = byItem[id];
           const top = Object.keys(b.people).sort((x, y) => b.people[y] - b.people[x])[0];
-          return '<tr><td>' + esc(displayName(id)) + '</td><td>' + num(b.qty) + ' ' + esc(unitLabel(id)) + '</td><td>' + money(b.qty * valueOf(id)) + '</td><td>' + esc((A.ix.people[top] || {}).name) + '</td></tr>';
+          return '<tr><td>' + esc(displayName(id)) + '</td><td>' + num(b.qty) + ' ' + esc(unitLabel(id)) + '</td><td>' + money(b.cost) + '</td><td>' + esc((A.ix.people[top] || {}).name) + '</td></tr>';
         }).join('') + '</table></div>' + info(TA.costHint)
         : '<div class="box muted">' + esc(TA.noConsumption) + '</div>');
   }
@@ -1220,7 +1226,7 @@
       consumption(inRange).forEach(({ m, sign }) => {
         const b = by[m.projectId] = by[m.projectId] || { items: {}, cost: 0 };
         b.items[m.itemId] = true;
-        b.cost += sign * m.qty * valueOf(m.itemId);
+        b.cost += sign * m.qty * unitCost(m);
       });
       return { head: [TA.cProject, TA.cLines, TA.cCost], barCol: 2, money: [2],
         rows: Object.keys(by).map(k => [(A.ix.projects[k] || {}).name || '', Object.keys(by[k].items).length, by[k].cost]).sort((a, b) => b[2] - a[2]) };
@@ -1230,7 +1236,7 @@
       consumption(inRange).forEach(({ m, sign }) => {
         const b = by[m.byPersonId] = by[m.byPersonId] || { lines: 0, cost: 0 };
         if (sign > 0) b.lines++;
-        b.cost += sign * m.qty * valueOf(m.itemId);
+        b.cost += sign * m.qty * unitCost(m);
       });
       A.d.tables.People.filter(p => !p.archived).forEach(p => { by[p.id] = by[p.id] || { lines: 0, cost: 0 }; });
       return { head: [TA.cPerson, TA.cLines, TA.cCost, TA.cToolsHeld], barCol: 2, money: [2],
