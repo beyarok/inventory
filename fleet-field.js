@@ -200,7 +200,8 @@
     const dot = f && f.rounds.some(r => r.assetIds.some(id => !r.done[id]));
     return '<nav class="tabbar"><button class="' + (S.tab === 'inv' ? 'on' : '') + '" data-a="tab" data-v="inv">' + IC.box + 'מלאי</button>' +
       '<button class="' + (S.tab === 'fleet' ? 'on' : '') + '" data-a="tab" data-v="fleet">' + (dot ? '<span class="dot"></span>' : '') + IC.truck + 'צי</button>' +
-      (window.DELIVERIES_ON ? '<button data-a="deliveries">' + IC.list + 'מסירות</button>' : '') + '</nav>';
+      (window.DELIVERIES_ON ? '<button data-a="deliveries">' + IC.list + 'מסירות</button>' : '') +
+      (window.DiaryLink ? window.DiaryLink.tab() : '') + '</nav>';
   }
   const assetRow = (a, sub) => '<button class="row" data-a="fCard" data-id="' + a.id + '"><span class="grow"><div class="name">' + esc(a.name) + '</div><div class="sub">' +
     esc(sub !== undefined ? sub : a.reading !== null && a.reading !== undefined ? nf(a.reading) + ' ' + (UNIT[a.meter] || '') + ' · ' + fd(a.readAt) : a.plate || '') + '</div></span>' + statusChip(a) + IC.chev + '</button>';

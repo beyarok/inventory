@@ -1,0 +1,62 @@
+// ==================== Diary.gs ====================
+// יומן עבודה: גיבוי לילי לדרייב. קובץ נפרד בסקריפט של גוגל, ליד הקוד הקיים.
+// משתמש בפונקציות הקיימות: fbActive_, fbProject_, fsGet_, requireOwner_, CONFIG.
+// התקנה: מריצים פעם אחת את installDiary. ביטול: removeDiary. לא צריך פריסה חדשה.
+
+const DIARY_FOLDER = 'גיבויי יומן עבודה';
+
+function installDiary() {
+  requireOwner_();
+  if (!fbActive_()) throw new Error('הסקריפט עוד לא חובר לגרסה החדשה');
+  removeDiary();
+  ScriptApp.newTrigger('diaryBackup').timeBased().everyDays(1).atHour(3).inTimezone(CONFIG.TIMEZONE).create();
+  const r = diaryBackup();
+  Logger.log('מותקן. גיבוי ראשון: ' + r.name + ', רשומות: ' + r.records + ', תמונות: ' + r.photos);
+}
+
+function removeDiary() {
+  ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'diaryBackup') ScriptApp.deleteTrigger(t); });
+}
+
+function diaryDocs_() {
+  const res = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + fbProject_() + '/databases/(default)/documents:runQuery', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    payload: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'diary' }],
+      where: { fieldFilter: { field: { fieldPath: 'rec' }, op: 'EQUAL', value: { booleanValue: true } } } } }),
+  });
+  if (res.getResponseCode() !== 200) throw new Error('Firebase ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 300));
+  const out = {};
+  JSON.parse(res.getContentText()).forEach(x => {
+    if (x.document) out[x.document.name.split('/').pop()] = JSON.parse(x.document.fields.data.stringValue);
+  });
+  return out;
+}
+
+// כל לילה: קובץ JSON עם כל היומנים והחריגים, וכל תמונה פעם אחת. התיקייה פרטית, של בעל הסקריפט בלבד
+function diaryBackup() {
+  const start = Date.now();
+  const it = DriveApp.getFoldersByName(DIARY_FOLDER);
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(DIARY_FOLDER);
+  const docs = diaryDocs_();
+  const name = 'גיבוי יומן עבודה ' + Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd') + '.json';
+  const body = JSON.stringify({ exportedAt: new Date().toISOString(), docs });
+  const old = folder.getFilesByName(name);
+  if (old.hasNext()) old.next().setContent(body); else folder.createFile(name, body, 'application/json');
+  const have = {};
+  const files = folder.getFilesByType('image/jpeg');
+  while (files.hasNext()) have[files.next().getName()] = true;
+  let photos = 0;
+  Object.keys(docs).forEach(id => {
+    (docs[id].photos || []).forEach(p => {
+      const file = p + '.jpg';
+      if (have[file] || Date.now() - start > 240000) return; // ההמשך בלילה הבא
+      const data = (fsGet_('diary/p_' + p) || {}).data || '';
+      if (data.indexOf('data:image/jpeg;base64,') !== 0) return console.error('diary photo', p);
+      folder.createFile(Utilities.newBlob(Utilities.base64Decode(data.slice(data.indexOf(',') + 1)), 'image/jpeg', file));
+      have[file] = true;
+      photos++;
+    });
+  });
+  return { name, records: Object.keys(docs).length, photos };
+}

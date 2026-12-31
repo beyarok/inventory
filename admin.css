@@ -221,6 +221,9 @@ tr.catrow .chev { display: inline-block; width: 14px; color: var(--muted); }
 .sys { display: flex; margin: 0 10px 10px; background: var(--brown-3); border-radius: 10px; padding: 3px; }
 .sys button { flex: 1; padding: 7px 0; border-radius: 8px; color: #E9E1D6; font-weight: 700; }
 .sys button.on { background: #fff; color: var(--brown); }
+/* שלוש לשוניות ומעלה: שתי שורות */
+.sys:has(button:nth-child(3)) { flex-wrap: wrap; }
+.sys:has(button:nth-child(3)) button { flex: 1 1 40%; white-space: nowrap; }
 .fcnts { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .fcnt { display: flex; align-items: baseline; gap: 8px; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); background: #fff; font-weight: 600; }
 .fcnt .n { font-size: 22px; font-weight: 800; }
