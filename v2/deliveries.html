@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מסירות</title>
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<script>
+  // תמיד טוענים את הגרסה האחרונה של הקבצים
+  window.V = '?v=' + Date.now();
+  document.write('<link rel="stylesheet" href="../deliveries.css' + V + '">');
+</script>
+</head>
+<body>
+<div class="out" id="wait"><div class="bar"><span>מסירות</span></div><div class="body">טוען</div></div>
+<div class="out" id="gate" hidden><div class="bar"><span>מסירות</span></div><div class="body"><div id="gateText"></div><button data-a="login">כניסה</button><button data-a="home">מסך ניהול</button></div></div>
+<div class="win out" id="app" hidden>
+ <div class="bar"><span>מסירות</span></div>
+ <div class="tools">
+  <button data-a="newP">פרויקט חדש</button><button data-a="newD">חשבון חדש</button><button data-a="rem" id="bRem">תזכורות</button>
+  <button data-a="alerts">התראות</button><button data-a="print">הדפסה</button><button data-a="save">שמירת גיבוי</button><button data-a="load">טעינת גיבוי</button><button data-a="home">מסך ניהול</button>
+ </div>
+ <div class="grid in" id="top"></div>
+ <div class="tabs" role="tablist" id="tabs">
+ </div>
+ <div class="out" id="page"></div>
+ <div class="stat"><div id="s1"></div><div id="s2"></div></div>
+</div>
+<dialog class="out" id="dlg"></dialog>
+<dialog class="out" id="dlg2"></dialog>
+<div id="print"></div>
+<input type="file" id="pick" multiple hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.dwg,.dxf">
+<input type="file" id="pickB" hidden accept=".json">
+<script>
+  ['config.js', 'core.js', 'counts.js', 'purchase.js', 'engine.js', '../deliveries-store.js', '../deliveries.js'].forEach(f => document.write('<script src="' + f + V + '"><\/script>'));
+</script>
+</body>
+</html>

@@ -371,7 +371,7 @@
     const keep = keepAttr ? { sel: 'main [' + keepAttr + '="' + ae.getAttribute(keepAttr) + '"]' + (ae.dataset.key !== undefined ? '[data-key="' + ae.dataset.key + '"]' : ''), value: ae.value, type: ae.type } : null;
     const fleet = !!window.FleetAdmin && A.sys === 'fleet';
     const sysSwitch = window.FleetAdmin ? '<div class="sys"><button class="' + (fleet ? '' : 'on') + '" data-a="sys" data-v="inv">' + esc(TA.sysInv || 'מלאי') +
-      '</button><button class="' + (fleet ? 'on' : '') + '" data-a="sys" data-v="fleet">' + esc(TA.sysFleet || 'צי') + '</button></div>' : '';
+      '</button><button class="' + (fleet ? 'on' : '') + '" data-a="sys" data-v="fleet">' + esc(TA.sysFleet || 'צי') + '</button>' + (window.DELIVERIES_ON ? '<button data-a="deliveries">מסירות</button>' : '') + '</div>' : '';
     const nav = fleet ? window.FleetAdmin.nav() : SECTIONS.map(s => '<button class="' + (A.section === s ? 'on' : '') + '" data-a="section" data-s="' + s + '">' + ICON[s] +
       esc(TA.menu[s]) + (badge[s] ? '<span class="badge">' + badge[s] + '</span>' : '') + '</button>').join('');
     app.innerHTML = '<div class="topbar"><button data-a="menu">' + ICON.menu + '</button><b>' + esc(TA.appName) + '</b></div>' +
@@ -3346,6 +3346,7 @@
     }
   }
 
+  H.deliveries = () => { location.href = 'deliveries.html'; };
   H.sys = el => {
     A.sys = el.dataset.v;
     try { localStorage.setItem((window.STORE_PREFIX || 'inv:') + 'admin:sys', A.sys); } catch (e) { /* */ }
