@@ -14,14 +14,14 @@
 <body>
 <script>document.write('<script src="../deliveries-splash.js' + V + '"><\/script>');</script>
 <script>DeliveriesSplash.arrive() || DeliveriesSplash.show('in', Date.now());</script>
-<div class="out" id="gate" hidden><div class="bar"><span>מסירות</span></div><div class="body"><div id="gateText"></div><button data-a="login">כניסה</button><button data-a="home">מסך ניהול</button></div></div>
+<div class="out" id="gate" hidden><div class="bar"><span>מסירות</span></div><div class="body"><div id="gateText"></div><button data-a="login">כניסה</button><button data-a="back">חזרה</button></div></div>
 <div class="win out" id="app" hidden>
- <div class="bar"><span>מסירות</span><button data-a="field" id="toField" hidden>מסך שטח</button></div>
+ <div class="bar"><button data-a="back" id="back">חזרה</button><span>מסירות</span></div>
  <div class="tabs" role="tablist" id="mtabs"></div>
  <div class="out" id="mob"></div>
  <div class="tools">
   <button data-a="newP">פרויקט חדש</button><button data-a="newD">חשבון חדש</button><button data-a="rem" id="bRem">תזכורות</button>
-  <button data-a="alerts">התראות</button><button data-a="print">הדפסה</button><button data-a="save">שמירת גיבוי</button><button data-a="load">טעינת גיבוי</button><button data-a="home">מסך ניהול</button>
+  <button data-a="alerts">התראות</button><button data-a="print">הדפסה</button><button data-a="save">שמירת גיבוי</button><button data-a="load">טעינת גיבוי</button>
  </div>
  <div class="grid in" id="top"></div>
  <div class="tabs" role="tablist" id="tabs">

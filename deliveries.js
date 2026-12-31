@@ -204,7 +204,7 @@ window.addEventListener("beforeunload",e=>{if(busyUp||saved!=="ok")e.preventDefa
 const dropFiles=l=>{l.forEach(i=>delete files[i]);S.drop(l)};
 function wipe(l){dropFiles(l.flatMap(d=>[...d.files,...d.rej.flatMap(r=>r.files)]));db.items=db.items.filter(d=>!l.includes(d))}
 const act={
- home(){DeliveriesSplash.go("admin.html","out")},field(){DeliveriesSplash.go("index.html?t="+encodeURIComponent(S.fieldKey),"out")},login(){S.login()},
+ back(){DeliveriesSplash.go(S.fieldKey?"index.html?t="+encodeURIComponent(S.fieldKey):"admin.html","out")},login(){S.login()},
  x(b){b.closest("dialog").close()},
  yes(){const f=yes;yes=null;dlg2.close();f&&f()},
  newP(){const p={id:uid(),name:"",city:"",client:"",contr:"",note:"",files:[],del:"",rel:"",days:"",basis:""};db.projects.push(p);curP=p.id;cur=null;tab="p";store();draw();$("#d_name").focus()},
@@ -256,6 +256,6 @@ document.addEventListener("change",e=>{const k=e.target.dataset.k;if(!k)return;o
 /* כניסה: אותה כניסה של מסך הניהול */
 S.start().then(async r=>{
  if(r!=="ok"){$("#gate").hidden=false;DeliveriesSplash.done();$("#gateText").textContent=r==="login"?"":r==="denied"?"אין הרשאה":"אין חיבור";$("#gate [data-a=login]").hidden=r!=="login";return}
- $("#app").hidden=false;$("#toField").hidden=!S.fieldKey;first();draw();await DeliveriesSplash.done();if(!phone.matches&&reminders().length)showRem();
+ $("#app").hidden=false;first();draw();await DeliveriesSplash.done();if(!phone.matches&&reminders().length)showRem();
 });
 })();
