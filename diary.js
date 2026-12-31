@@ -13,6 +13,7 @@ plus:sv('<path d="M12 5v14M5 12h14"/>'),
 clock:sv('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
 box:sv('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>'),
 truck:sv('<circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M5 17H3V6a1 1 0 0 1 1-1h9v12m-4 0h6m4 0h2v-6h-8m0-5h5l3 5"/>'),
+dl:sv('<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12"/>'),
 list:sv('<path d="M9 6h11M9 12h11M9 18h11M5 6v.01M5 12v.01M5 18v.01"/>'),
 users:sv('<circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.13a4 4 0 0 1 0 7.75M21 21v-2a4 4 0 0 0-3-3.85"/>'),
 pinI:sv('<path d="M12 21c-5-6-7-8.500-7-12a7 7 0 0 1 14 0c0 3.500-2 6-7 12z"/><circle cx="12" cy="9" r="2.500"/>'),
@@ -45,10 +46,10 @@ const token=new URLSearchParams(location.search).get('t')||'';
 const desk=()=>!token;
 
 /* ===== נתונים ===== */
-const ui={form:'',oe:null,page:'diaries',df:{dir:'desc',proj:'',sel:[]},ferr:'',dconf:false,gate:'טוען…',deliveries:false};
+const ui={form:'',view:'',oe:null,page:'diaries',df:{dir:'desc',proj:'',sel:[]},ferr:'',dconf:false,gate:'טוען…',deliveries:false};
 let drafts=[];
 let B={};                                      // רשומות שנכתבות עכשיו, לפני שמירה
-const recs=()=>{const l=ST.all().filter(r=>!B[r.id]);return l.concat(Object.values(B));};
+const recs=()=>{const l=ST.all().filter(r=>!B[r.id]);return l.concat(Object.values(B).filter(r=>!r.del));};
 const allD=()=>recs().filter(r=>r.k==='d'&&!r.empty);
 const allX=()=>recs().filter(r=>r.k==='x');
 const xOf=d=>allX().filter(x=>x.diary===d.id).sort((a,b)=>a.at-b.at);
@@ -76,7 +77,7 @@ async function addPhoto(d,data){try{d.photos.push(await ST.addPhoto(data));if(!d
 
 /* ===== מסך השטח ===== */
 const xChips=x=>(x.pending?pend+' ':'')+(desk()&&!qtyOf(x)?'<span class="chip bad">חסרה כמות</span> ':'')+(x.photos.length?'':'<span class="chip mute">ללא תמונה</span> ')+(x.sig?'<span class="chip ok">חתום</span>':'<span class="chip mute">ללא חתימה</span>');
-const xLines=d=>xOf(d).map(x=>`<button class="row tap sub" data-a="x-edit" data-id="${x.id}"><div class="grow"><div class="s"><b>${esc(x.work)}</b>${qtxt(x)?' · '+qtxt(x):''}</div></div>${xChips(x)}</button>`).join('');
+const xLines=d=>xOf(d).map(x=>`<button class="row tap sub" data-a="q-open" data-id="${d.id}"><div class="grow"><div class="s"><b>${esc(x.work)}</b>${qtxt(x)?' · '+qtxt(x):''}</div></div>${xChips(x)}</button>`).join('');
 const sendTxt=d=>d.sentOnce?'שליחת עדכון':online()?'שליחה':'שמירה לשליחה';
 function tabsHtml(){
   let dl=false;try{dl=localStorage.getItem(PRE+'deliveries:on')===token;}catch(e){/* */}
@@ -86,6 +87,8 @@ function fieldHtml(){
   const d=curD();
   if(d)return`<div class="phone"><div class="ptop"><button class="back" data-a="back">${I.back} חזרה</button><h1>${d.k==='x'?'עבודה חריגה':'יומן מלא'}</h1><span>${fdS(d.date)}</span></div><div class="pbody">${d.k==='x'?xForm(d):dForm(d)}</div>
     <div class="pbar">${ui.ferr?`<div class="err">${esc(ui.ferr)}</div>`:''}<button class="btn w" data-a="y-send">${sendTxt(d)}</button></div></div>`;
+  const v=ui.view&&allD().find(x=>x.id===ui.view);
+  if(v)return`<div class="phone"><div class="ptop"><button class="back" data-a="back">${I.back} חזרה</button><h1>${v.no?'יומן מס׳ '+v.no:'יומן'}</h1><span>${fdS(v.date)}</span></div><div class="pbody">${diaryView(v)}</div></div>`;
   const mine=allD().filter(x=>x.by===ST.me.id),td=mine.filter(x=>x.date===TODAY),prev=mine.filter(x=>x.date<TODAY).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
   const wait=new Set(recs().filter(r=>r.pending&&!(r.k==='d'&&r.empty)).map(r=>r.k==='x'?r.diary:r.id)).size;
   const line=(a,id,n,s,tag)=>`<button class="row tap" data-a="${a}" data-id="${id}"><div class="grow"><div class="n">${n}</div><div class="s">${s}</div></div>${tag}</button>`;
@@ -94,7 +97,7 @@ function fieldHtml(){
     (wait?`<div class="pend">${I.clock}<b>ממתין לשליחה</b><span class="grow"></span><span>${wait===1?'יומן אחד':wait+' יומנים'}</span></div>`:'')+
     `<button class="big" data-a="x-new">${I.plus}<div class="grow"><div class="t">עבודה חריגה</div></div>${I.chev}</button><button class="btn line w" data-a="y-new">${I.note} יומן מלא</button>`+
     (drafts.length?`<div class="label">טיוטות</div><div class="list">${drafts.map(x=>line('open',x.id,x.k==='x'?esc(x.work)||'עבודה חריגה':'יומן מלא',(x.project?esc(PN(x)):'ללא פרויקט')+(x.date!==TODAY?' · '+fdS(x.date):''),'<span class="chip mute">טיוטה</span>')).join('')}</div>`:'')+
-    (td.length?`<div class="label">היום</div>${td.map(x=>`<div class="list"><button class="row tap" data-a="y-edit" data-id="${x.id}"><div class="grow"><div class="n">${esc(PN(x))}</div><div class="s">${x.no?'יומן מס׳ '+x.no:'יומן'}${actsTxt(x)?' · '+esc(actsTxt(x)):''}</div></div>${x.pending||xOf(x).some(y=>y.pending)?pend:'<span class="chip ok">נשלח</span>'}</button>${xLines(x)}</div>`).join('')}`:'')+
+    (td.length?`<div class="label">היום</div>${td.map(x=>`<div class="list"><button class="row tap" data-a="q-open" data-id="${x.id}"><div class="grow"><div class="n">${esc(PN(x))}</div><div class="s">${x.no?'יומן מס׳ '+x.no:'יומן'}${actsTxt(x)?' · '+esc(actsTxt(x)):''}</div></div>${x.pending||xOf(x).some(y=>y.pending)?pend:'<span class="chip ok">נשלח</span>'}</button>${xLines(x)}</div>`).join('')}`:'')+
     `<div class="label">ימים קודמים</div><div class="list">${prev.map(x=>line('q-open',x.id,esc(PN(x)),dayL(x.date)+' · '+fdS(x.date)+' · '+esc(sumTxt(x)),x.pending||xOf(x).some(y=>y.pending)?pend:xOf(x).length?'<span class="chip warn">חריג</span>':'')).join('')||'<div class="empty">אין יומנים</div>'}</div></div>${tabsHtml()}</div>`;
 }
 const chk=(on,attrs,label)=>`<button class="check ${on?'on':''}" ${attrs}><span class="box">${on?I.check:''}</span><span class="grow">${label}</span></button>`;
@@ -216,8 +219,6 @@ async function send(){
 const byDate=dir=>(x,y)=>(dir==='asc'?1:-1)*(x.date.localeCompare(y.date)||(x.no&&y.no?x.no-y.no:x.at-y.at));
 const diaryRows=()=>allD().filter(d=>!ui.df.proj||d.project===ui.df.proj).sort(byDate(ui.df.dir));
 const excRows=()=>allX().filter(x=>!ui.df.proj||x.project===ui.df.proj).sort(byDate(ui.df.dir));
-const kindOf=x=>x.kind||'ללא סוג';
-const kinds=()=>[...new Set(allX().map(x=>x.kind).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'he'));
 const cbox=on=>`<span class="check ${on?'on':''}" style="display:inline-flex;width:auto;padding:0;border:0;background:none"><span class="box">${on?I.check:''}</span></span>`;
 function projF(){const m=new Map(ST.projects.filter(p=>!p.closed).map(p=>[p.id,p.name]));recs().forEach(r=>{if(!m.has(r.project))m.set(r.project,PN(r));});
   return`<select data-ch="q-proj" aria-label="פרויקט"><option value="">כל הפרויקטים</option>${[...m].map(([id,n])=>`<option value="${esc(id)}" ${id===ui.df.proj?'selected':''}>${esc(n)}</option>`).join('')}</select>`;}
@@ -232,20 +233,18 @@ const PAGES={
         <td class="wrap">${xs.map(x=>`<div><span class="chip warn">חריג</span> ${esc(x.work)}${qtxt(x)?' · '+qtxt(x):''}</div>`).join('')}${esc(actsTxt(d))}</td><td>${esc(d.byName)}</td><td>${ml?'<span class="chip bad">חסרה כמות</span> ':''}${d.sig?'<span class="chip ok">יומן חתום</span>':xs.length?`<span class="chip ${sg===xs.length?'ok':'mute'}">${sg}/${xs.length} חתומים</span>`:''}</td></tr>`;}).join('')||'<tr><td colspan="7" class="empty">אין יומנים</td></tr>'}</tbody></table></div>`;
   },
   exc(){
-    const rs=excRows(),grp=sumBy(excRows());
-    const ks=Object.keys(grp).sort((a,b)=>grp[b].n-grp[a].n||a.localeCompare(b,'he'));
-    return`<h1>עבודות חריגות</h1><div class="fbar">${projF()}<span class="grow"></span>${rs.length?`<button class="btn sm" data-a="v-print">${I.print} הדפסת ריכוז</button>`:''}</div>
-      <h2>ריכוז חריגים</h2><div class="panel"><table class="t"><thead><tr><th>סוג עבודה</th><th>חריגים</th><th>כמות</th><th>פועלים</th><th>חתומים</th></tr></thead><tbody>
-      ${ks.map(k=>{const g=grp[k];return`<tr><td><b>${esc(k)}</b></td><td>${g.n}</td><td>${unitTxt(g)}${g.m?` <span class="chip bad">חסרה כמות: ${g.m}</span>`:''}</td><td>${g.w||''}</td><td>${g.s}/${g.n}</td></tr>`;}).join('')||'<tr><td colspan="5" class="empty">אין חריגים</td></tr>'}</tbody></table></div>
-      <h2>פירוט</h2><div class="panel"><table class="t"><thead><tr>${thDate()}<th>פרויקט</th><th>תיאור</th><th>סוג עבודה</th><th>כמות</th><th>ציוד וחומרים</th><th>הזמין</th><th>מצב</th></tr></thead><tbody>
-      ${rs.map(x=>`<tr class="click" data-a="e-open" data-k="x" data-id="${x.id}"><td style="white-space:nowrap">${dayL(x.date)} ${fdS(x.date)}</td><td><b>${esc(PN(x))}</b></td><td class="wrap">${esc(x.work)}<div class="s2">${esc(x.place)}</div></td><td><select class="msel" data-ch="v-kind" data-id="${x.id}" aria-label="סוג עבודה"><option value="">ללא סוג</option>${kinds().map(w=>`<option ${w===x.kind?'selected':''}>${esc(w)}</option>`).join('')}<option value="+">סוג חדש</option></select></td><td>${qtxt(x)||'–'}</td><td class="wrap">${esc(x.mat)}</td><td>${esc(x.orderer)}</td><td>${xChips(x)}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">אין חריגים</td></tr>'}</tbody></table></div>`;
+    const rs=excRows();
+    return`<h1>עבודות חריגות</h1><div class="fbar">${projF()}<span class="grow"></span>${rs.length?`<button class="btn sm" data-a="v-print">${I.print} הדפסה</button>`:''}</div>
+      <div class="panel"><table class="t"><thead><tr>${thDate()}<th>פרויקט</th><th>תיאור</th><th>כמות</th><th>ציוד וחומרים</th><th>הזמין</th><th>מצב</th></tr></thead><tbody>
+      ${rs.map(x=>`<tr class="click" data-a="e-open" data-k="x" data-id="${x.id}"><td style="white-space:nowrap">${dayL(x.date)} ${fdS(x.date)}</td><td><b>${esc(PN(x))}</b></td><td class="wrap">${esc(x.work)}<div class="s2">${esc(x.place)}</div></td><td>${qtxt(x)||'–'}</td><td class="wrap">${esc(x.mat)}</td><td>${esc(x.orderer)}</td><td>${xChips(x)}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">אין חריגים</td></tr>'}</tbody></table></div>`;
   }
 };
 function deskHtml(){
+  const v=ui.view&&allD().find(x=>x.id===ui.view);
   const nav=[['diaries','יומנים',I.note],['exc','חריגים',I.list]].map(([k,l,ic])=>`<button class="${ui.page===k?'on':''}" data-a="o-go" data-v="${k}">${ic}${l}</button>`).join('');
   return`<div class="desk"><div class="side"><div class="brand">${I.leaf} אומנויות בירוק</div>
     <div class="sys"><button data-a="sys" data-v="inv">מלאי</button><button data-a="sys" data-v="fleet">צי</button>${ui.deliveries?'<button data-a="sys" data-v="deliveries">מסירות</button>':''}<button class="on">יומן עבודה</button></div>
-    <div class="nav top">${nav}</div><div class="who">${esc(ST.me.name)}</div></div><div class="main">${ST.loaded?PAGES[ui.page]():ST.state==='denied'?'אין הרשאה':'טוען…'}</div></div>`;
+    <div class="nav top">${nav}</div><div class="who">${esc(ST.me.name)}</div></div><div class="main">${v?`<button class="btn quiet sm" data-a="back">${I.back} חזרה</button>${diaryView(v)}`:ST.loaded?PAGES[ui.page]():ST.state==='denied'?'אין הרשאה':'טוען…'}</div></div>`;
 }
 
 /* ===== הטופס המודפס, לפי היומן הקיים של החברה ===== */
@@ -289,12 +288,9 @@ async function printDiaries(list){
   if(bad){toast('טעינת התמונות נכשלה');return;}
   return printHtml(list.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.no-b.no).map(diaryHtml).join(''));
 }
-function sumBy(rows){const g={};rows.forEach(x=>{const z=g[kindOf(x)]=g[kindOf(x)]||{n:0,u:{},w:0,s:0,m:0};z.n++;z.w+=+x.workers||0;if(x.sig)z.s++;const q=qtyOf(x);if(q)z.u[q.unit]=(z.u[q.unit]||0)+q.q;else z.m++;});return g;}
-const unitTxt=z=>Object.keys(z.u).map(u=>nf(z.u[u])+' '+esc(u)).join(' · ');
-// ריכוז להדפסה כנספח לחשבון, לפי הסינון במסך
-function printSum(){const f=ui.df,rows=excRows().sort(byDate('asc')),g=sumBy(rows),[a,b]=[rows[0].date,rows[rows.length-1].date];
-  printHtml(`<div class="dpage"><img class="lg" src="../icons/logo-form.png" alt="אומנויות בירוק"><h1>ריכוז עבודות חריגות</h1><div class="ln"><span class="f" style="flex:2"><b>פרויקט:</b><u>${f.proj?esc(projName(f.proj)):'כל הפרויקטים'}</u></span><span class="f"><b>תקופה:</b><u>${fdL(a)} – ${fdL(b)}</u></span></div>
-    <table><tr><th>סוג עבודה</th><th>חריגים</th><th>כמות</th></tr>${Object.keys(g).map(k=>`<tr><td><b>${esc(k)}</b></td><td>${g[k].n}</td><td>${unitTxt(g[k])}${g[k].m?' (חסרה כמות: '+g[k].m+')':''}</td></tr>`).join('')}</table><h2>פירוט</h2>
+// רשימת החריגים להדפסה, לפי הסינון במסך
+function printSum(){const f=ui.df,rows=excRows().sort(byDate('asc')),[a,b]=[rows[0].date,rows[rows.length-1].date];
+  printHtml(`<div class="dpage"><img class="lg" src="../icons/logo-form.png" alt="אומנויות בירוק"><h1>עבודות חריגות</h1><div class="ln"><span class="f" style="flex:2"><b>פרויקט:</b><u>${f.proj?esc(projName(f.proj)):'כל הפרויקטים'}</u></span><span class="f"><b>תקופה:</b><u>${fdL(a)} – ${fdL(b)}</u></span></div>
     <table><thead><tr><th>תאריך</th>${f.proj?'':'<th>פרויקט</th>'}<th>יומן</th><th>תיאור</th><th>מקום</th><th>כמות</th><th>פועלים</th><th>ציוד וחומרים</th><th>הזמין</th><th>חתימת מפקח</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${fdL(x.date)}</td>${f.proj?'':`<td>${esc(PN(x))}</td>`}<td>${(recs().find(d=>d.id===x.diary)||{}).no||''}</td><td>${esc(x.work)}</td><td>${esc(x.place)}</td><td>${qtxt(x)}</td><td>${x.workers||''}</td><td class="sm">${esc(x.mat)}</td><td>${esc(x.orderer)}</td><td>${x.sig?esc(x.sig.name):''}</td></tr>`).join('')}</tbody></table></div>`);}
 
 /* ===== חלונות ===== */
@@ -302,9 +298,48 @@ function toast(t){document.querySelectorAll('.toast').forEach(e=>e.remove());con
 const D=()=>document.getElementById('dlg');
 function dlg(h,wide){D().innerHTML=`<div class="dlgwrap" data-a="d-bg"><div class="dlg ${wide?'wide':''}">${h}</div></div>`;fillPh(D());}
 function closeDlg(){D().innerHTML='';}
-function viewDiary(id){const d=allD().find(x=>x.id===id);if(!d)return;const xs=xOf(d);
-  dlg(`<div class="drow" style="flex-wrap:wrap"><button class="btn sm" data-a="q-print1" data-id="${id}">${I.print} הדפסה</button>${desk()?`<button class="btn line sm" data-a="e-open" data-id="${id}">${I.pen} עריכת יומן</button>${xs.map((x,i)=>`<button class="btn line sm" data-a="e-open" data-id="${x.id}">${I.pen} חריג ${i+1}</button>`).join('')}`:''}<span class="grow"></span><button class="btn quiet sm" data-a="d-close">${desk()?'סגירה':'חזרה'}</button></div><div class="formw">${diaryHtml(d)}</div>`,true);
-  if(!desk())layer(closeDlg);}
+// יומן אחד כמסך בתוכנה. הטופס המודפס נוצר רק בכפתור "הדפסה"
+function viewDiary(id){if(!allD().some(x=>x.id===id))return;ui.view=id;layer(()=>{ui.view='';render(true);});render(true);}
+const bigs=d=>d.photos.length?`<div class="bigs">${d.photos.map(p=>`<button data-a="pic" data-id="${p}" aria-label="תמונה">${pic(p)}</button>`).join('')}</div>`:'';
+const sigView=o=>o.sig?`<div class="signed"><img src="${o.sig.img}" alt=""><div><b>חתום</b><br>${esc(o.sig.name)}</div></div>`:'';
+const phOf=d=>[...xOf(d).flatMap(x=>x.photos),...d.photos];   // אותו סדר כמו במספור בטופס המודפס
+function diaryView(d){
+  const xs=xOf(d),det=dDetail(d),ed=(id,t)=>desk()?`<button class="btn line sm" data-a="e-open" data-id="${id}">${I.pen} ${t}</button>`:'',rm=(id,t)=>`<button class="btn red sm" data-a="rm" data-id="${id}">${t}</button>`;
+  return`<div class="dv"><div class="dvh"><h2>${esc(PN(d))}</h2>${d.pending||xs.some(x=>x.pending)?pend:''}<span class="grow"></span><button class="btn sm" data-a="q-print1" data-id="${d.id}">${I.print} הדפסה</button>${desk()&&phOf(d).length?`<button class="btn line sm" data-a="dl" data-id="${d.id}">${I.dl} הורדת תמונות</button>`:''}${ed(d.id,'עריכת יומן')}${rm(d.id,'מחיקת יומן')}</div>
+    <div class="dsec dvi"><div><b>תאריך:</b> ${dayL(d.date)} ${fdL(d.date)}</div><div><b>מנהל עבודה:</b> ${esc(d.byName)}</div>${d.no?`<div><b>יומן מס׳</b> ${d.no}</div>`:''}</div>
+    ${xs.map(x=>`<div class="dsec ro"><div class="arow"><span class="chip warn">חריג</span><span class="grow"></span>${xChips(x)}${ed(x.id,'עריכת חריג')}${rm(x.id,'מחיקת חריג')}</div>${xDetail(x)}${bigs(x)}${sigView(x)}</div>`).join('')}
+    ${det||d.photos.length||d.sig?`<div class="dsec ro"><div class="h">${I.tool} פעילות</div>${det}${bigs(d)}${sigView(d)}</div>`:''}</div>`;
+}
+// מחיקה: הרשומה מסומנת כמחוקה ונשמרת בשרת, עם העותק הקודם. מחיקת יומן כוללת את החריגים שלו
+async function remove(id){
+  const r=recs().find(x=>x.id===id);if(!r||(!desk()&&r.by!==ST.me.id))return;
+  if(!confirm(r.k==='x'?'למחוק את החריג?':'למחוק את היומן?'))return;
+  if(r.k==='x'){put(Object.assign({},r,{del:true}));markEmpty(r.diary);}
+  else[r,...xOf(r)].forEach(x=>put(Object.assign({},x,{del:true})));
+  try{const[kept,done]=commit();await kept;if(ui.view&&!allD().some(x=>x.id===ui.view))back();else render();toast(await done?'נמחק':'נמחק. ממתין לשליחה');}
+  catch(e){console.error('delete',e);B={};toast('המחיקה נכשלה');render();}
+}
+/* הורדת תמונות: אחת כקובץ תמונה, כמה כקובץ ZIP */
+const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+const crc=b=>{let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=crcT[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0;};
+function zip(files){
+  const parts=[],cent=[],enc=new TextEncoder();let off=0,cs=0;
+  for(const f of files){
+    const nm=enc.encode(f.name),c=crc(f.data),sz=f.data.length,h=new DataView(new ArrayBuffer(30)),d=new DataView(new ArrayBuffer(46));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);h.setUint32(14,c,true);h.setUint32(18,sz,true);h.setUint32(22,sz,true);h.setUint16(26,nm.length,true);
+    d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(8,0x0800,true);d.setUint16(14,0x21,true);d.setUint32(16,c,true);d.setUint32(20,sz,true);d.setUint32(24,sz,true);d.setUint16(28,nm.length,true);d.setUint32(42,off,true);
+    parts.push(h.buffer,nm,f.data);cent.push(d.buffer,nm);off+=30+nm.length+sz;cs+=46+nm.length;
+  }
+  const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cent,e.buffer],{type:'application/zip'});
+}
+async function savePhotos(d,ids){
+  if(await ST.loadPhotos(ids)){toast('טעינת התמונות נכשלה');return;}
+  const all=phOf(d),base=(PN(d)+' '+fdL(d.date)+(d.no?' יומן '+d.no:'')).replace(/[\\/:*?"<>|\n\r\t]/g,' ').slice(0,100);
+  const files=ids.map(id=>({name:base+' תמונה '+(all.indexOf(id)+1)+'.jpg',data:Uint8Array.from(atob(ST.photo(id).split(',')[1]),c=>c.charCodeAt(0))}));
+  const one=files.length===1,a=document.createElement('a');a.href=URL.createObjectURL(one?new Blob([files[0].data],{type:'image/jpeg'}):zip(files));a.download=one?files[0].name:base+' תמונות.zip';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
 function editDlg(){const d=ui.oe;if(!d)return;const old=document.querySelector('.dlg.ed'),top=old?old.scrollTop:0;
   dlg(`<h3>${d.k==='x'?'עריכת חריג':'עריכת יומן'} <span class="small">${esc(d.byName)} · ${fdS(d.date)}</span></h3>${d.k==='x'?xForm(d):dForm(d)}${ui.ferr?`<div class="err">${esc(ui.ferr)}</div>`:''}<div class="drow stick"><button class="btn sm" data-a="y-send">שמירה</button><button class="btn quiet sm" data-a="e-close">ביטול</button></div>`,true);
   const el=document.querySelector('.dlg');el.classList.add('ed');el.closest('.dlgwrap').dataset.a='';el.scrollTop=top;}
@@ -321,7 +356,6 @@ function tidy(d){const o=recs().find(x=>x.id===d.id),e=o||(d.k==='x'?newX(d.proj
   if(same(clean(d),clean(e),ks)&&JSON.stringify(d.sig||null)===JSON.stringify(e.sig||null)&&!(d.sigOn&&!d.sig)){drafts=drafts.filter(x=>x!==d);saveD();}}
 function leaveForm(){const d=curD();if(d)tidy(d);ui.form='';ui.ferr='';render(true);}
 const start=d=>{const c=curD();if(c)tidy(c);drafts.unshift(d);saveD();openForm(d.id);};
-const edit=id=>{const o=recs().find(x=>x.id===id);if(!o)return;if(drafts.some(d=>d.id===id))openForm(id);else start(toDraft(o));};
 const go=(url)=>{location.href=url;};
 
 const ACT={
@@ -334,8 +368,6 @@ const ACT={
   'y-new'(){start(newDiary());},
   'x-new'(el){const last=recs().filter(x=>x.by===ST.me.id&&x.date===TODAY).sort((a,b)=>a.at-b.at).pop();start(newX(el.dataset.id||(last&&last.project)));},
   open(el){openForm(el.dataset.id);},
-  'y-edit'(el){edit(el.dataset.id);},
-  'x-edit'(el){edit(el.dataset.id);},
   'y-add'(el){const d=curD(),k=el.dataset.k;d[k].push(k==='acts'?{t:'',q:''}:k==='subs'?{n:'',q:1}:{n:EQUIP[0],q:1,rent:false});render();},
   'y-del'(el){const d=curD(),k=el.dataset.k,r=d[k].splice(+el.dataset.i,1);if(k==='photos'&&!desk())dropLocal(r);render();},
   'y-rent'(el){const a=curD().eq[+el.dataset.i];a.rent=!a.rent;render();},
@@ -351,27 +383,27 @@ const ACT={
   'y-unsign'(){const d=curD();d.sig=null;d.sigTmp='';render();},
   'y-drop'(){if(!confirm('למחוק את הטיוטה?'))return;const d=curD();drafts=drafts.filter(x=>x!==d);saveD();dropLocal(d.photos);back();},
   'y-send'(){send();},
-  'o-go'(el){ui.page=el.dataset.v;render(true);},
-  'e-open'(el,ev){if(ev.target.closest('select'))return;const o=recs().find(x=>x.id===el.dataset.id);if(!o)return;ui.oe=toDraft(o);ui.ferr='';render();},
+  'o-go'(el){ui.view='';L.length=0;ui.page=el.dataset.v;render(true);},
+  pic(el){const s=ST.photo(el.dataset.id);if(!s)return;ui.pic=el.dataset.id;dlg(`<div class="drow"><button class="btn quiet sm" data-a="d-close">${I.back} חזרה</button>${desk()?`<button class="btn sm" data-a="dl1">${I.dl} הורדה</button>`:''}</div><img class="full" src="${s}" alt="">`,true);if(!desk())layer(closeDlg);},
+  'e-open'(el){const o=recs().find(x=>x.id===el.dataset.id);if(!o)return;ui.oe=toDraft(o);ui.ferr='';render();},
   'e-close'(){ui.oe=null;ui.ferr='';closeDlg();render();},
   'q-dir'(){const f=ui.df;f.dir=f.dir==='asc'?'desc':'asc';render();},
   'q-sel'(el){tog(ui.df.sel,el.dataset.id);render();},
   'q-all'(){const f=ui.df,ids=diaryRows().map(d=>d.id);f.sel=f.sel.length===ids.length?[]:ids;render();},
   'q-open'(el){viewDiary(el.dataset.id);},
   'q-print'(){const s=ui.df.sel;if(s.length)printDiaries(allD().filter(d=>s.includes(d.id)));},
+  dl(el){const d=allD().find(x=>x.id===el.dataset.id);if(d)savePhotos(d,phOf(d));},
+  dl1(){const d=allD().find(x=>x.id===ui.view);if(d)savePhotos(d,[ui.pic]);},
+  rm(el){remove(el.dataset.id);},
   'q-print1'(el){printDiaries(allD().filter(d=>d.id===el.dataset.id));},
   'v-print'(){printSum();},
-  'k-save'(el){const v=document.getElementById('kn').value.trim();if(!v)return;closeDlg();setKind(el.dataset.id,v);},
   'd-close'(){if(desk()){closeDlg();render();}else back();},
   'd-bg'(el,ev){if(ev.target===el)ACT['d-close']();}
 };
-async function setKind(id,v){const x=recs().find(x=>x.id===id);if(!x)return;put(Object.assign({},x,{kind:v}));try{if(!await commit()[1])toast('ממתין לשליחה');}catch(e){toast('השמירה נכשלה');}render();}
 const CH={
   'y-proj'(el){curD().project=el.value;ui.ferr='';render();},
   'y-item'(el){curD()[el.dataset.k][+el.dataset.i].n=el.value;},
   'y-photo'(el){readPhotos([...el.files],curD());},
-  'v-kind'(el){if(el.value!=='+'){setKind(el.dataset.id,el.value);return;}
-    dlg(`<h3>סוג חדש</h3><label class="fld">סוג עבודה<input id="kn" maxlength="60"></label><div class="drow"><button class="btn sm" data-a="k-save" data-id="${el.dataset.id}">שמירה</button><button class="btn quiet sm" data-a="d-close">ביטול</button></div>`);document.getElementById('kn').focus();},
   'q-proj'(el){ui.df.proj=el.value;render();}
 };
 const keep=()=>{if(!desk()&&ST.me)saveD();};
