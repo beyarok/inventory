@@ -46,7 +46,7 @@
   const sigOf = s => (s && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s.img) ? { name: str(s.name, 100), img: s.img } : null);
   function norm(r) {
     const b = { id: r.id, k: r.k === 'x' ? 'x' : 'd', date: /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : '2000-01-01', by: str(r.by, 60), byName: str(r.byName, 100),
-      project: okId(r.project) ? r.project : '', pname: str(r.pname, 200), workers: int(r.workers), notes: str(r.notes), photos: list(r.photos).filter(okId), sig: sigOf(r.sig), at: Number(r.at) || 0 };
+      project: okId(r.project) ? r.project : '', pname: str(r.pname, 200), workers: int(r.workers), notes: str(r.notes), del: !!r.del, photos: list(r.photos).filter(okId), sig: sigOf(r.sig), at: Number(r.at) || 0 };
     if (b.k === 'x') return Object.assign(b, { diary: okId(r.diary) ? r.diary : '', work: str(r.work), place: str(r.place), unit: str(r.unit, 20), q: str(r.q, 20), genie: !!r.genie, mat: str(r.mat), orderer: str(r.orderer, 200), kind: str(r.kind, 60) });
     return Object.assign(b, { no: int(r.no), noP: str(r.noP, 60), empty: !!r.empty,
       acts: list(r.acts).map(a => ({ t: str(a.t), q: str(a.q, 40) })), subs: list(r.subs).map(a => ({ n: str(a.n, 100), q: int(a.q) })),
@@ -60,12 +60,12 @@
   const qKey = () => 'q:' + me.id;
   const saveQ = () => put('kv', qKey(), Q);
 
-  // כל הרשומות: מה שבשרת, ומעליו מה שמחכה לשליחה
+  // כל הרשומות: מה שבשרת, ומעליו מה שמחכה לשליחה. רשומה שנמחקה (del) נשארת בשרת ולא מוצגת
   function all() {
     const out = {};
     Object.keys(srv).forEach(id => { out[id] = srv[id]; });
     Object.keys(Q).forEach(id => { out[id] = Object.assign({}, Q[id].rec, { pending: true }); });
-    return Object.keys(out).map(id => out[id]);
+    return Object.keys(out).map(id => out[id]).filter(r => !r.del);
   }
 
   // recs נשמרים יחד בטלפון, ואז יוצאים לשליחה. זורק שגיאה אם הטלפון לא הצליח לשמור
@@ -81,7 +81,7 @@
   }
 
   // מיזוג: רק השדות ששונו כאן נכתבים מעל מה שבשרת. חתימה על תוכן שהשתנה בינתיים מתבטלת
-  const META = ['sig', 'no', 'noP', 'at', 'kind', 'byName', 'pname', 'empty', 'diary'];
+  const META = ['sig', 'no', 'noP', 'at', 'kind', 'byName', 'pname', 'empty', 'diary', 'del'];
   const body = r => { const o = Object.assign({}, r); META.forEach(k => delete o[k]); return o; };
   function merge(base, mine, cur) {
     if (!cur) return copy(mine);
@@ -100,7 +100,7 @@
       await timeout(F.runTransaction(E.st.db, async tx => { tx.set(ref('p_' + pid), { rec: false, by: e.rec.by, data: p.d }); }), 45000);
       await put('ph', pid, { d: p.d, up: 1 });
     }
-    const base = e.base || e.tried;
+    const base = e.base || e.tried ? norm(e.base || e.tried) : null;
     e.tried = copy(e.rec);
     await saveQ();
     const out = await timeout(F.runTransaction(E.st.db, async tx => {
@@ -113,7 +113,7 @@
       }
       if (n) { rec.no = n; rec.noP = rec.project; tx.set(ref('n_' + rec.project), { n }); }
       if (cur && same(cur, norm(rec))) return cur;
-      if (old) tx.set(ref('h_' + id + '_' + old.rev), { rec: false, by: old.by, of: id, at: old.at, data: old.data });
+      if (old) tx.set(ref('h_' + id + '_' + old.rev), { rec: false, by: old.by, of: id, at: old.at || null, data: old.data });
       const done = norm(rec);
       tx.set(ref(id), { rec: true, k: done.k, by: done.by, date: done.date, project: done.project, rev: (old ? old.rev : 0) + 1, at: F.serverTimestamp(), editor: me.id, data: JSON.stringify(done) });
       return done;
