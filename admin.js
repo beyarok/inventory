@@ -363,7 +363,8 @@
     if (!A.session) { app.innerHTML = loginHtml(); mountLogin(); return; }
     if (!A.d) { app.innerHTML = '<div class="center muted">' + esc(TA.loading) + '</div>'; return; }
     const dg = digest();
-    const badge = { home: 0, items: dg.unknown.length, orders: dg.late.length + dg.missingPrice.length };
+    const counts = window.CountsAdmin ? window.CountsAdmin.pending().length : 0;
+    const badge = { home: counts, items: dg.unknown.length, orders: dg.late.length + dg.missingPrice.length };
     // שדה שמקלידים בו נשאר בפוקוס (עם מה שהוקלד) גם כשהמסך מתעדכן ברקע
     const ae = document.activeElement;
     const keepAttr = ae && ae.matches && ['data-olf', 'data-plf', 'data-od'].find(a => ae.hasAttribute(a));
@@ -449,8 +450,9 @@
     const card = (n, label, s, cls) => '<button class="card ' + (n ? cls : '') + '" data-a="section" data-s="' + s + '"><span class="n">' + n + '</span>' + esc(label) + '</button>';
     const any = dg.belowMin.length + dg.late.length + dg.missingPrice.length + dg.unknown.length + dg.overdraws.length + dg.noProject.length + dg.negative.length;
     const moves = A.d.tables.Movements.slice(-15).reverse();
+    const counts = window.CountsAdmin ? window.CountsAdmin.card() : '';
     return '<h1>' + esc(hello) + '</h1>' +
-      (any ? '<div class="cards">' +
+      (any || counts ? '<div class="cards">' + counts +
         (dg.negative.length ? '<button class="card bad" data-a="negativeList"><span class="n">' + dg.negative.length + '</span>' + esc(TA.cardNegative) + '</button>' : '') +
         card(dg.belowMin.length, TA.cardBelowMin, 'stock', 'bad') +
         card(dg.late.length, TA.cardLate, 'orders', 'warn') +

@@ -15,7 +15,7 @@
 (() => {
   const FB = 'https://www.gstatic.com/firebasejs/12.4.0/';
   const CHUNK_CHARS = 60000;      // גודל חלק (תווים). קטן = שמירה מהירה גם בטלפון
-  const FIELD_WRITES = ['Movements', 'UnknownItems', 'Orders', 'Docs', 'Readings', 'FleetEvents', 'Maint', 'EventNotes'];   // מה שעובד שטח יכול לשנות
+  const FIELD_WRITES = ['Movements', 'UnknownItems', 'Orders', 'Docs', 'Readings', 'FleetEvents', 'Maint', 'EventNotes', 'Counts'];   // מה שעובד שטח יכול לשנות
   const ADMIN_ONLY_TABLES = ['Log'];                               // מה שעובד שטח לא קורא
   const TMP_VER = '__ver__';
 
@@ -350,6 +350,8 @@
     } catch (e) {
       if (e && e.code === 'AUTH') return { ok: false, error: e.message, code: 'AUTH' };
       if (e && e.empty) return { ok: false, error: 'המערכת עוד לא הוקמה.', code: 'AUTH' };
+      // ספירה שנחסמה בהרשאות (הכללים עוד לא עודכנו) – לא לנעול בגללה את כל המסך
+      if (e && e.code === 'permission-denied' && req.action === 'field.count.submit') return { ok: false, error: MSG.generic };
       if (e && e.code === 'permission-denied') return { ok: false, error: (st.mode === 'field' || st.adminKey) ? MSG.badLink : MSG.notAdmin, code: 'AUTH' };
       if (e && e.userMessage) return { ok: false, error: e.userMessage };
       console.error('engine', req.action, e);
