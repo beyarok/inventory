@@ -277,6 +277,7 @@ input { font: inherit; }
 /* ==================== לשוניות מלאי / צי + צי (fleet-field.js) ==================== */
 .tabbar { position: sticky; bottom: 0; z-index: 6; display: flex; background: #fff; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .tabbar button { flex: 1; padding: 9px 0 11px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; color: var(--muted); position: relative; min-width: 0; white-space: nowrap; }
+.tabbar button.trial { flex: none; padding-inline: 8px; }
 .tabbar button.on { color: var(--green-dark); font-weight: 700; }
 .tabbar button.on svg { color: var(--green); }
 .tabbar .dot { position: absolute; top: 6px; left: calc(50% - 18px); width: 10px; height: 10px; border-radius: 50%; background: #C24B3A; border: 2px solid #fff; }

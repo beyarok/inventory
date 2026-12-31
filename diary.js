@@ -81,7 +81,7 @@ const xLines=d=>xOf(d).map(x=>`<button class="row tap sub" data-a="q-open" data-
 const sendTxt=d=>d.sentOnce?'שליחת עדכון':online()?'שליחה':'שמירה לשליחה';
 function tabsHtml(){
   let dl=false;try{dl=localStorage.getItem(PRE+'deliveries:on')===token;}catch(e){/* */}
-  return`<nav class="tabbar"><button data-a="tab" data-v="inv">${I.box}מלאי</button><button data-a="tab" data-v="fleet">${I.truck}צי</button>${dl?`<button data-a="tab" data-v="deliveries">${I.list}מסירות</button>`:''}<button class="on">${I.note}יומן עבודה</button></nav>`;
+  return`<nav class="tabbar"><button data-a="tab" data-v="inv">${I.box}מלאי</button><button data-a="tab" data-v="fleet">${I.truck}צי</button>${dl?`<button data-a="tab" data-v="deliveries">${I.list}מסירות</button>`:''}<button class="on trial">${I.note}יומן עבודה - בהרצה</button></nav>`;
 }
 function fieldHtml(){
   const d=curD();
@@ -92,7 +92,7 @@ function fieldHtml(){
   const mine=allD().filter(x=>x.by===ST.me.id),td=mine.filter(x=>x.date===TODAY),prev=mine.filter(x=>x.date<TODAY).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
   const wait=new Set(recs().filter(r=>r.pending&&!(r.k==='d'&&r.empty)).map(r=>r.k==='x'?r.diary:r.id)).size;
   const line=(a,id,n,s,tag)=>`<button class="row tap" data-a="${a}" data-id="${id}"><div class="grow"><div class="n">${n}</div><div class="s">${s}</div></div>${tag}</button>`;
-  return`<div class="phone"><div class="ptop"><span class="leaf">${I.leaf}</span><h1>יומן עבודה</h1></div><div class="pbody">`+
+  return`<div class="phone"><div class="ptop"><span class="leaf">${I.leaf}</span><h1>יומן עבודה - בהרצה</h1></div><div class="pbody">`+
     (ST.state==='denied'?'<div class="pend"><b>אין הרשאה</b></div>':'')+
     (wait?`<div class="pend">${I.clock}<b>ממתין לשליחה</b><span class="grow"></span><span>${wait===1?'יומן אחד':wait+' יומנים'}</span></div>`:'')+
     `<button class="big" data-a="x-new">${I.plus}<div class="grow"><div class="t">עבודה חריגה</div></div>${I.chev}</button><button class="btn line w" data-a="y-new">${I.note} יומן מלא</button>`+

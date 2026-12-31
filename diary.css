@@ -109,6 +109,7 @@ table.t .nt{font-size:13px;color:var(--warn);margin-top:2px}
 .phone .back{font-weight:600}
 .tabbar{display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .tabbar button{flex:1;min-width:0;padding:9px 0 11px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px;color:var(--muted);white-space:nowrap}
+.tabbar button.trial{flex:none;padding-inline:8px}
 .tabbar button.on{color:var(--green-dark);font-weight:700}
 .tabbar button.on svg{color:var(--green)}
 .pbar{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
