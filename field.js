@@ -21,6 +21,7 @@
     return: svg('<path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
     transfer: svg('<path d="M4 8h14"/><path d="M14 4l4 4-4 4"/><path d="M20 16H6"/><path d="M10 12l-4 4 4 4"/>'),
     receive: svg('<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>'),
+    purchase: svg('<path d="M6 8h12l1 12H5z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/>'),
     broken: svg('<path d="M15 6a4 4 0 0 0 4.6 4.6L11 19.2a2.1 2.1 0 0 1-3-3L16.6 7.6A4 4 0 0 0 15 6z"/><path d="M4 4l4 4"/>'),
     more: svg('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
     search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
@@ -229,7 +230,7 @@
       '<div class="s">' + esc(pulls || tools ? fmt(TX.myCardLine, { pulls, tools }) : TX.myCardEmpty) + '</div></span>' + ICON.chevron + '</button>' +
       (S.bk && S.bk.items.length ? '<div class="banner warn"><span class="grow">' + esc(fmt(TX.bkPending, { action: TX.actions[S.bk.action], n: S.bk.items.length })) + '</span>' +
         '<button data-a="bkContinue">' + esc(TX.bkContinue) + '</button><button data-a="bkDiscard">' + esc(TX.bkDiscard) + '</button></div>' : '') +
-      '<div class="grid two">' + ['take', 'transfer', 'return', 'broken', 'receive', 'more'].map(act).join('') + '</div>' +
+      '<div class="grid two">' + ['take', 'transfer', 'return', 'purchase', 'receive', 'more'].map(act).join('') + '</div>' +
       (recents.length ? '<div class="label">' + esc(TX.recent) + '</div><div class="list">' +
         recents.map(id => itemRow(id, { a: 'card' })).join('') + '</div>' : '') +
       '<button class="search" data-a="search">' + ICON.search + '<span class="hint" style="font-size:16px">' + esc(TX.search) + '</span></button>' +
@@ -329,7 +330,7 @@
   };
 
   // "עוד": פעולות נדירות
-  const MORE = ['found', 'repairOut', 'repairIn', 'count', 'returnSupplier', 'purchase'];
+  const MORE = ['found', 'repairOut', 'repairIn', 'count', 'returnSupplier', 'broken'];
   VIEWS.more = v => top(TX.actions.more, true) + '<main class="body"><div class="list">' +
     MORE.map(a => '<button class="row" data-a="action" data-action="' + a + '"' + (v.itemId ? ' data-id="' + v.itemId + '"' : '') +
       '><span class="grow"><div class="name">' + esc(TX.actions[a]) + '</div></span>' + ICON.chevron + '</button>').join('') +
@@ -559,7 +560,7 @@
     purchase: { start: 'to', opts: 'wh', unknown: true, supplier: 'other' },
   };
   const BK_ACTIONS = Object.keys(BK);
-  const MAIN_ACTIONS = ['take', 'transfer', 'return', 'broken'];
+  const MAIN_ACTIONS = ['take', 'transfer', 'return', 'purchase'];
   const bkCfg = () => BK[S.bk.action] || {};
   const bkKey = (itemId, projectId, unknownText) => (itemId || 'u:' + norm(unknownText)) + '|' + (projectId || '');
   function bkSave() { store.set('basket', S.bk && S.bk.items.length ? S.bk : null); }
