@@ -151,6 +151,12 @@
       : x.done ? '✓ <span class="muted">' + esc(x.text) + ' – כבר מחובר</span>'
       : x.skip ? '<span class="muted">' + esc(x.text) + ' – ' + esc(x.skip) + ' (לא נוגעים)</span>'
       : esc(x.text) + ' ← <b>קובץ</b>') + '</div>').join('');
+    const services = (plan.services || []).map(x => serviceCheck(x));
+    const servicesHtml = services.map(x => '<div>' + (x.err ? '<span class="err">' + esc(x.err) + '</span>'
+      : x.done ? '✓ <span class="muted">' + esc(x.text) + '</span>' : esc(x.text) + '<br><span class="muted">טיפול אחרון: ' + esc(x.was) + '</span>') + '</div>').join('');
+    const costs = (plan.eventCosts || []).map(x => costCheck(x));
+    const costsHtml = costs.map(x => '<div>' + (x.err ? '<span class="err">' + esc(x.err) + '</span>'
+      : x.done ? '✓ <span class="muted">' + esc(x.text) + ': ₪' + x.c.to + '</span>' : esc(x.text) + ': ₪' + x.c.from + ' → <b>₪' + x.c.to + '</b>') + '</div>').join('');
     const missing = plan.items.filter(x => found(x.name).length !== 1);
     h += (plan.items.length ? '<div class="box" style="margin-bottom:12px">' + plan.folders.length + ' קטגוריות · ' + plan.items.length + ' פריטים · ' +
       (missing.length ? '<b class="err">' + missing.length + ' לא נמצאו</b>' : 'כל הפריטים נמצאו') + '</div>' : '') +
@@ -167,6 +173,8 @@
       (edits.length ? '<h2>תיקון כמויות בהזמנות</h2><div class="box">' + editsHtml + '</div>' : '') +
       (fixes.length ? '<h2>תיקוני דיווחים (' + fixes.length + ')</h2><div class="box">' + fixesHtml + '</div>' : '') +
       (docLinks.length ? '<h2>קבצים למסמכי הצי (' + docLinks.filter(x => !x.done && !x.skip && !x.err).length + ' לחיבור)</h2><div class="box">' + docLinksHtml + '</div>' : '') +
+      (services.length ? '<h2>טיפולים</h2><div class="box">' + servicesHtml + '</div>' : '') +
+      (costs.length ? '<h2>עלויות</h2><div class="box">' + costsHtml + '</div>' : '') +
       (plan.items.length && plan.folders.length ? '<h2>לא בתוכנית – נשארים איפה שהם (' + left.length + ')</h2><div class="box">' + (left.length ? left.map(i => esc(i.name) + ' <span class="muted">(' + esc(X.pathOf(i.id).join(' › ') || 'ראשי') + ')</span>').join('<br>') : 'אין') + '</div>' : '') +
       (plan.removeEmptyOld ? '<div class="hint" style="margin:10px 0">תיקיות ישנות שיישארו ריקות – יוסרו (אפשר לשחזר מהארכיון). משפחות חדשות ריקות נשארות.</div>' : '') +
       '<div class="btns" style="margin-top:12px"><button class="btn p" id="go">בצע</button><button class="btn" id="other">קובץ אחר</button></div>' +
@@ -174,7 +182,7 @@
     main.innerHTML = h;
     document.getElementById('other').onclick = () => { plan = null; render(); };
     // שורה אחת שלא מתאימה = לא מבצעים כלום (כדי שלא ייעשה חצי תיקון)
-    const blocked = notes.some(x => x.err) || docLinks.some(x => x.err) || aliasRows.some(x => x.err) || fixes.some(x => x.err) || units.some(x => x.err) || moves.some(x => x.err) || edits.some(x => x.err) ||
+    const blocked = services.some(x => x.err) || costs.some(x => x.err) || notes.some(x => x.err) || docLinks.some(x => x.err) || aliasRows.some(x => x.err) || fixes.some(x => x.err) || units.some(x => x.err) || moves.some(x => x.err) || edits.some(x => x.err) ||
       newItems.some(x => !x.exists && !x.folder) ||
       // שיוך לפריט שעוד לא קיים – בסדר רק אם הוא ייווצר באותה הרצה
       links.some(x => x.err && !(x.err.indexOf('לא נמצא פריט') === 0 && newItems.some(n => key(n.n.name) === key(x.u.item))));
@@ -321,6 +329,49 @@
     if (d.url === l.url) return { l, d, text, done: true };
     if (d.url) return { l, d, text, skip: 'יש כבר קובץ אחר' };
     return { l, d, text };
+  }
+  // טיפול שבוצע: {assetId, asset, planId, date, reading, last (תאריך הטיפול האחרון שציפינו), garageId, what}. נרשם כמו "רשום טיפול" במסך הצי.
+  const dmy = d => String(d || '').slice(0, 10).split('-').reverse().join('.');
+  function assetNamed(l) {
+    const a = (boot.data.tables.Assets || []).find(x => x.id === l.assetId && !x.archived);
+    if (!a) return { err: 'לא נמצא כלי ' + l.assetId };
+    if (key(a.name) !== key(l.asset)) return { err: l.assetId + ' הוא "' + a.name + '" ולא "' + l.asset + '"' };
+    return { a };
+  }
+  function serviceCheck(l) {
+    const t = boot.data.tables;
+    const { a, err } = assetNamed(l);
+    if (err) return { l, err };
+    const p = (t.Plans || []).find(x => x.id === l.planId && !x.archived);
+    if (!p || p.assetId !== a.id || !p.active) return { l, err: a.name + ': לא נמצא טיפול תקופתי ' + l.planId };
+    const g = l.garageId ? (t.Garages || []).find(x => x.id === l.garageId && !x.archived) : null;
+    if (l.garageId && !g) return { l, err: a.name + ': לא נמצא מוסך ' + l.garageId };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.date || '') || !(Number(l.reading) > 0)) return { l, err: a.name + ': חסר תאריך או קריאה' };
+    const text = a.name + ' · ' + p.name + ' · ' + dmy(l.date) + ' · ' + Number(l.reading).toLocaleString('en-US') + (p.unit === 'km' ? ' ק"מ' : ' שעות') + (g ? ' · ' + g.name : '') + (l.what ? ' · ' + l.what : '');
+    const same = (t.FleetEvents || []).find(e => !e.archived && e.assetId === a.id && e.type === 'service' && e.status === 'closed' && e.planId === p.id && String(e.doneAt).slice(0, 10) === l.date);
+    if (same) return Number(same.reading) === Number(l.reading) ? { l, text, done: true } : { l, err: text + ': כבר רשום טיפול בתאריך הזה עם קריאה אחרת' };
+    const last = String(p.lastDate || '').slice(0, 10);
+    if (last !== (l.last || '')) return { l, err: a.name + ': טיפול אחרון רשום ' + (dmy(last) || 'לא ידוע') + ' ולא ' + (dmy(l.last) || 'לא ידוע') };
+    // הקריאה חייבת להשתלב בין הקריאות הקיימות, אחרת הק"מ הנוכחי של הכלי ישתבש
+    const bad = (t.Readings || []).find(x => {
+      if (x.assetId !== a.id || x.undone || x.noMove || x.value === null || x.value === '') return false;
+      const d = String(x.clientAt || x.at).slice(0, 10);
+      return d < l.date ? x.value > l.reading : d > l.date ? x.value < l.reading : Number(x.value) !== Number(l.reading);
+    });
+    if (bad) return { l, err: text + ': לא מתאים לקריאה ' + bad.value + ' מ-' + dmy(bad.clientAt || bad.at) };
+    return { l, a, p, text, was: last ? dmy(last) + (p.lastValue ? ' · ' + Number(p.lastValue).toLocaleString('en-US') : '') : 'לא ידוע' };
+  }
+  // תיקון עלות באירוע צי: {id, assetId, asset, from, to}. עלות אחרת ממה שציפינו – לא נוגעים.
+  function costCheck(c) {
+    const { a, err } = assetNamed(c);
+    if (err) return { c, err };
+    const e = (boot.data.tables.FleetEvents || []).find(x => x.id === c.id && !x.archived);
+    if (!e || e.assetId !== a.id) return { c, err: a.name + ': לא נמצא אירוע ' + c.id };
+    const text = a.name + ' · ' + e.text + ' · ' + dmy(e.doneAt || e.at);
+    if (!(Number(c.to) >= 0) || c.to === '' || c.to === null) return { c, err: text + ': חסרה עלות' };
+    if (Number(e.cost) === Number(c.to)) return { c, text, done: true };
+    if (Number(e.cost) !== Number(c.from)) return { c, err: text + ': רשום ₪' + e.cost + ' ולא ₪' + c.from };
+    return { c, text };
   }
   const TYPE_NAMES = { pull: 'לקיחה לפרויקט', transfer: 'העברה', count: 'ספירה', broken: 'נהרס', lost: 'אבד', found: 'נמצא' };
   function fixCheck(f) {
@@ -559,6 +610,25 @@
         }
         say('✓ קבצים חוברו ל-' + n + ' מסמכים');
         await refresh();
+      }
+      // 8ג. טיפולים ועלויות בצי
+      for (const l of plan.services || []) {
+        const x = serviceCheck(l);
+        if (x.err) { fail(x.err); return; }
+        if (!x.done) {
+          await call({ action: 'admin.fleet.event', event: { assetId: x.a.id, type: 'service', status: 'closed', planId: x.p.id, text: x.p.name, at: l.date, doneAt: l.date, reading: Number(l.reading), garageId: l.garageId || '', done: l.what || '' } });
+          await refresh();
+        }
+        say('✓ ' + x.text);
+      }
+      for (const c of plan.eventCosts || []) {
+        const x = costCheck(c);
+        if (x.err) { fail(x.err); return; }
+        if (!x.done) {
+          await call({ action: 'admin.fleet.event', event: { id: c.id, cost: Number(c.to) } });
+          await refresh();
+        }
+        say('✓ ' + x.text + ': ₪' + c.to);
       }
       X = await refresh();
       // 9. תיקיות ישנות שנשארו ריקות – מוסרות (מלמטה למעלה)
