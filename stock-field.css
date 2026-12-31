@@ -1,0 +1,58 @@
+/* מסך "מלאי במחסן" */
+.wcard { display: flex; align-items: center; gap: 12px; width: 100%; text-align: right; background: var(--brown); color: #fff; border-radius: 16px; padding: 16px; }
+.wcard svg { width: 28px; height: 28px; color: var(--leaf); } .wcard .grow { flex: 1; } .wcard b { display: block; font-size: 19px; } .wcard .grow span { font-size: 14px; opacity: .9; }
+#app:has(.ws.wide) { max-width: 960px; }
+.wtools { display: flex; flex-direction: column; gap: 10px; }
+.wplaces { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.wplaces .chip { white-space: nowrap; min-height: 44px; }
+.wmode button { min-height: 46px; font-weight: 700; }
+.wsearch { flex: none; }
+.wsearch input { min-width: 0; }
+.wfams { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 8px; padding: 0 16px; scrollbar-width: none; }
+.wchip { white-space: nowrap; border-radius: 10px; background: var(--beige); padding: 0 14px; min-height: 44px; font-weight: 600; color: var(--brown); }
+.wchip i { font-style: normal; font-weight: 400; color: var(--brown-2); margin-right: 4px; }
+.wchip.on { background: var(--brown); color: #fff; } .wchip.on i { color: #E9E1D5; }
+.wback { display: flex; align-items: center; gap: 12px; } .wback .link { padding: 10px 0; } .wback b { font-size: 18px; color: var(--brown); }
+.wfam { font-size: 18px; font-weight: 800; color: var(--brown); margin: 0; padding: 10px 0 6px; position: sticky; top: 56px; background: #fff; z-index: 3; }
+.wsub { font-size: 14px; font-weight: 600; color: var(--brown-2); margin: 8px 0 4px; }
+.wlist { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.wrow { display: flex; align-items: center; gap: 12px; width: 100%; text-align: right; min-height: 60px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: #fff; }
+.wrow:last-child { border-bottom: 0; } .wrow .grow { flex: 1; min-width: 0; } .wrow .nm { display: block; font-size: 17px; font-weight: 600; line-height: 1.25; }
+.wrow .sub { display: block; font-size: 14px; color: var(--brown-2); } .neg, .wrow .sub.neg { color: var(--danger); }
+.wq { text-align: left; white-space: nowrap; } .wq b { font-size: 24px; font-weight: 800; color: var(--brown); font-variant-numeric: tabular-nums; } .wq i { font-style: normal; font-size: 13px; color: var(--brown-2); margin-right: 5px; }
+.wq.zero b { color: var(--muted); } .wq.neg b { color: var(--danger); }
+.wd { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; } .wd.pos { color: var(--ok); }
+.wrow.cnt.on { background: #F1F7E9; }
+.wfs { display: flex; align-items: center; gap: 6px; flex: none; }
+.wf { display: flex; flex-direction: column; align-items: center; font-size: 12px; color: var(--brown-2); }
+.wf input { width: 84px; height: 48px; border: 2px solid #CFC5B6; border-radius: 12px; font-size: 22px; font-weight: 800; text-align: center; color: var(--text); background: #fff; appearance: textfield; -moz-appearance: textfield; }
+.wf input::-webkit-inner-spin-button { display: none; }
+.wf input:focus { outline: 3px solid var(--leaf); border-color: var(--green-dark); }
+.wrow.on .wf input { border-color: var(--green); }
+.wrow .none { align-self: flex-start; min-width: 44px; height: 48px; border-radius: 12px; background: var(--beige); color: var(--brown); font-weight: 600; font-size: 15px; padding: 0 8px; }
+.wide .wrow.two .wf input { width: 84px; }
+.ws:not(.wide) .wrow.two { flex-wrap: wrap; } .ws:not(.wide) .wrow.two .grow { flex-basis: 100%; }
+.ws:not(.wide) .wrow.two .wfs { width: 100%; } .ws:not(.wide) .wrow.two .wf { flex: 1; } .ws:not(.wide) .wrow.two .wf input { width: 100%; }
+.wother { margin: 18px 0 0; font-weight: 700; color: var(--brown-2); }
+#wslist > .link { display: block; width: 100%; min-height: 48px; }
+.wtiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .wide .wtiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* טלפון פתוח: קטגוריות בצד, רשימה לידן */
+.wide .wtools { flex-direction: row; align-items: center; justify-content: space-between; } .wide .wmode { width: 260px; }
+.wide .wsplit:has(.wfams) { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; align-items: start; }
+.wide #wsfams { position: sticky; top: 68px; } .wide .wfams { flex-direction: column; margin: 0; padding: 0; max-height: calc(100vh - 190px); overflow-y: auto; }
+.wide .wchip { text-align: right; display: flex; justify-content: space-between; align-items: center; flex: none; white-space: normal; }
+/* שורה אחת: רשום, ספירה, הפרש */
+#wsbar { display: contents; }
+.wrow.cnt { flex-wrap: wrap; row-gap: 6px; padding: 10px 14px; }
+.wrow .grow { text-align: right; }
+.cnt .grow .wq { display: block; text-align: right; } .cnt .grow .wq b { font-size: 22px; }
+.cnt .wfs { align-items: flex-start; }
+.ws:not(.wide) .wrow.two .grow { flex-basis: 0; } .ws:not(.wide) .wrow.two .wfs { width: auto; } .ws:not(.wide) .wrow.two .wf { flex: none; }
+.ws .wrow.two .wf input, .ws:not(.wide) .wrow.two .wf input { width: 70px; font-size: 20px; }
+.wext { flex: 1 0 100%; display: flex; align-items: center; gap: 12px; } .wext:empty { display: none; }
+.wdl { flex: none; min-width: 88px; font-size: 14px; } .wdl b { font-size: 20px; font-variant-numeric: tabular-nums; } .wdl.pos, .wdl.ok { color: var(--ok); }
+.wext .wwhy { flex: 1; }
+
+[hidden] { display: none !important; }
+.wdiff { flex-wrap: wrap; row-gap: 8px; }
+.wwhy { flex: 1 0 100%; } .wwhy button { min-height: 44px; font-weight: 600; background: #fff; } .wwhy button.on { background: var(--green); }
