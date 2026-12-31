@@ -107,7 +107,7 @@
   }
   function barHtml(v) {
     const n = nDone(draft(v.loc));
-    return n ? '<div class="bbar"><button class="finish" data-a="wsReview">סיום <span class="n">' + n + '</span></button></div>' : '';
+    return n ? '<div class="bbar"><button class="finish" data-a="wsReview">סיום <span class="n">' + n + '</span></button><button class="link danger" data-a="wsDrop" style="width:100%">מחק ספירה</button></div>' : '';
   }
 
   VIEWS.wstock = v => {
@@ -167,6 +167,15 @@
   H.wsUnk = () => { const v = cur(), d = draft(v.loc); d.unk.push({ t: v.q.trim(), q: '' }); save(v.loc, d); v.q = ''; v.fam = ''; render();
     const i = document.querySelector('[data-wu="' + (d.unk.length - 1) + '"]'); if (i) i.focus(); };
   H.wsUnkDel = el => { const v = cur(), d = draft(v.loc); d.unk.splice(Number(el.dataset.i), 1); save(v.loc, d); render(); };
+  // מוחק רק את הטיוטה שבטלפון, במקום שמוצג. המלאי וספירות שנשלחו לא משתנים
+  H.wsDrop = async () => {
+    const v = cur(), loc = v.loc, n = nDone(draft(loc));
+    if (!(await FA.confirmBox('למחוק את הספירה ב' + ((S.ix.locs[loc] || {}).name || '') + '? (' + (n === 1 ? 'מוצר אחד' : n + ' מוצרים') + ')', 'מחק'))) return;
+    save(loc, { items: {}, unk: [] });
+    v.fam = ''; v.q = '';
+    render();
+    toast('ok', 'הספירה נמחקה');
+  };
   H.wsReview = () => go({ v: 'wreview', loc: cur().loc });
   H.wsSend = () => {
     const loc = cur().loc, d = draft(loc);
