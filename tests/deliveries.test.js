@@ -3,8 +3,8 @@
 const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const S = vm.createContext({ console });
-vm.runInContext(read('server/deliveries-script.txt') + ';this.x={dlvMessage_,dlvDue_,dlvHas_,dlvUntil_}', S);
-const { dlvMessage_, dlvDue_, dlvHas_, dlvUntil_ } = S.x;
+vm.runInContext(read('server/deliveries-script.txt') + ';this.x={dlvMessage_,dlvDue_,dlvHas_,dlvUntil_,dlvUrl_}', S);
+const { dlvMessage_, dlvDue_, dlvHas_, dlvUntil_, dlvUrl_ } = S.x;
 const js = read('deliveries.js'), part = (a, b) => js.slice(js.indexOf(a), js.indexOf(b, js.indexOf(a)));
 const P = vm.createContext({});
 vm.runInContext('let proj;' + part('const iso=', 'const today=') + part('const plus=', 'const diff=') + 'const projOf=()=>proj;' + part('const DEL=', 'const pend=') + ';this.x=(d,p)=>{proj=p;return[!!has(d),due(d)]}', P);
@@ -59,5 +59,10 @@ test('בלי סכומים, ודחייה מכבדת', () => {
 test('אין יעדים = אין הודעה; הודעה ראשונה כוללת איחור קיים', () => {
   assert.strictEqual(dlvMessage_(docs({}), '2027-01-05', ''), null);
   assert.ok(dlvMessage_(docs({ del: 'no', due: '2026-12-20' }), '2027-01-05', '').body.includes('איחור 16 ימים'));
+});
+test('לחיצה על ההתראה: מטלפון ומהמשרד', () => {
+  assert.strictEqual(dlvUrl_('https://x/i/v2/index.html?t=AB1'), 'https://x/i/v2/deliveries.html?f=1&k=AB1');
+  assert.strictEqual(dlvUrl_('https://x/i/v2/?t=AB1&go=fleet'), 'https://x/i/v2/deliveries.html?f=1&k=AB1');
+  assert.strictEqual(dlvUrl_('https://x/i/v2/admin.html?go=fleet'), 'https://x/i/v2/deliveries.html');
 });
 console.log(n + ' עברו');

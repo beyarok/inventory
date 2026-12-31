@@ -61,6 +61,17 @@ dialog::backdrop{background:rgba(0,0,0,.25)}
  #print{display:block;font-size:12pt}#print td,#print th{border:1px solid #000;position:static;background:#fff}
 }
 [hidden]{display:none!important}
+#mtabs,#mob{display:none}
+@media(max-width:640px){
+ body{font-size:15px}
+ #mtabs{display:flex}#mtabs button{flex:1;min-height:44px;padding:6px 4px}
+ .mob #mob{display:flex;flex-direction:column;flex:1;min-height:0;margin:0 3px 3px;padding:7px}
+ .mob .tools,.mob #top,.mob #tabs,.mob #page{display:none}
+ #mob .grid{flex:1}#mob td{padding:9px 6px}#mob td.c{width:44px;text-align:center}#mob input[type=checkbox]{width:26px;height:26px}
+ #mob td button{min-height:44px;padding:4px 10px}
+ button{min-height:38px}.bar button{min-height:34px;padding:0 10px}input,select,textarea{font-size:16px;min-height:36px}
+ #top{flex-basis:34%}
+}
 #pdf{width:100%;height:68vh;border:0}
-#gate,#wait{max-width:260px;margin:20vh auto 0;padding:2px}
-#gate .body,#wait .body{align-items:center}
+#gate{max-width:260px;margin:20vh auto 0;padding:2px}
+#gate .body{align-items:center}

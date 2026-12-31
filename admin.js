@@ -3346,7 +3346,6 @@
     }
   }
 
-  H.deliveries = () => { location.href = 'deliveries.html'; };
   H.sys = el => {
     A.sys = el.dataset.v;
     try { localStorage.setItem((window.STORE_PREFIX || 'inv:') + 'admin:sys', A.sys); } catch (e) { /* */ }

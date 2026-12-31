@@ -244,9 +244,16 @@
   }
 
   // ---------- כניסה ----------
+  // מהטלפון: מסך השטח וההתראה פותחים עם הקישור האישי (?k=…&f=1). מנהל בלבד – כך גם בכללי ההרשאות.
+  const q = new URLSearchParams(location.search);
+  const FK = (window.STORE_PREFIX || 'inv:') + 'deliveries:field';
+  let fieldKey = '';
+  try { if (q.get('k') && q.get('f')) sessionStorage.setItem(FK, q.get('k')); fieldKey = sessionStorage.getItem(FK) || ''; } catch (e) { /* */ }
+
   async function start() {
     try {
       await timeout(E.init('admin'), 20000);
+      if (q.get('k')) history.replaceState(null, '', location.pathname);
       if (!E.user) return 'login';
       const r = await E.handle({ action: 'admin.login' });
       if (!r.ok) { return 'denied'; }
@@ -270,5 +277,5 @@
     try { await E.signIn(); location.reload(); } catch (e) { console.error('login', e); }
   }
 
-  window.DeliveriesStore = Object.assign(api, { start, login, settings, setSettings, open: fromDocs, save, upload, load, thumb, drop, all });
+  window.DeliveriesStore = Object.assign(api, { start, login, fieldKey, settings, setSettings, open: fromDocs, save, upload, load, thumb, drop, all });
 })();

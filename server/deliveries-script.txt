@@ -53,12 +53,20 @@ function deliveriesTick() {
     const msg = dlvMessage_(dlvDocs_(), today, props.getProperty('DLV_UNTIL') || '');
     if (msg) {
       fsList_('push').filter(d => d.fields.personId === set.owner).forEach(d => {
-        const url = String(d.fields.url || '').replace(/([?&])go=fleet(&|$)/, '$1').replace(/[?&]$/, '').replace('/admin.html', '/deliveries.html');
+        const url = dlvUrl_(d.fields.url);
         if (fcmSend_(d.id, { title: msg.title, body: msg.body, tag: 'deliveries', url }) === 'gone') fsDelete_('push/' + d.id);
       });
     }
   }
   props.setProperties({ DLV_DAY: today, DLV_UNTIL: dlvUntil_(today) });
+}
+
+// לחיצה על ההתראה פותחת את מסך המסירות: מטלפון עם הקישור האישי, וממחשב בכניסה הרגילה
+function dlvUrl_(url) {
+  const m = String(url || '').match(/^([^?]*\/)[^\/?]*(?:\?(.*))?$/);
+  if (!m) return '';
+  const key = (('&' + (m[2] || '')).match(/&t=([^&]+)/) || [])[1];
+  return m[1] + 'deliveries.html' + (key ? '?f=1&k=' + key : '');
 }
 
 const dlvPlus_ = (s, n) => new Date(Date.parse(s + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);

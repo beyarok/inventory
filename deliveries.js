@@ -76,7 +76,35 @@ function status(){
  $("#s2").textContent={ok:"נשמר",busy:"שומר",fail:"לא נשמר",denied:"אין הרשאה"}[saved];$("#s2").classList.toggle("late",saved==="fail"||saved==="denied");
  $("#bRem").textContent="תזכורות ("+k+")";
 }
+/* טלפון: יעדים, ריג'קטים פתוחים, והמסך המלא */
+const phone=matchMedia("(max-width:640px)");let mv="soon",shot=null;phone.addEventListener("change",()=>draw());
+const topic=d=>pend(d)?(d.iniDone?"מסירה סופית":"מסירה ראשונית"):"תשלום";
+function drawMob(){
+ $("#app").classList.toggle("mob",phone.matches&&mv!=="all");
+ $("#mtabs").innerHTML=[["soon","יעדים"],["rej","ריג'קטים"],["all","פרויקטים"]].map(x=>`<button role="tab" data-v="${x[0]}" aria-selected="${x[0]===mv}">${x[1]}</button>`).join("");
+ const at=$("#mob .grid")?.scrollTop||0;
+ if(mv==="soon"){
+  const l=db.items.filter(d=>pend(d)||stage(d)==="לתשלום").map(d=>({d,w:next(d)})).sort((a,b)=>(a.w||"9")<(b.w||"9")?-1:1);
+  $("#mob").innerHTML=l.length?`<div class="grid in"><table><tbody>${l.map(({d,w})=>`<tr tabindex="0" data-g="${d.id}"><td><b>${esc(topic(d))}</b><br>${esc(label(d))}${openR(d).length?"<br>"+plural(openR(d).length,"ריג'קט אחד פתוח","ריג'קטים פתוחים"):""}<td class="n ${w&&w<today()?"late":""}">${w?fmt(w)+"<br>"+whenTxt(w).split('<td class="n">')[2]:"ללא יעד"}</tr>`).join("")}</tbody></table></div>`:"אין יעדים";
+ }else if(mv==="rej"){
+  const l=db.items.map(d=>({d,r:d.rej.filter(r=>!r.done||r.done===today())})).filter(x=>x.r.length);
+  $("#mob").innerHTML=l.length?`<div class="grid in"><table><tbody>${l.map(({d,r})=>`<tr class="proj"><td colspan="3">${esc(label(d))}</tr>`+r.map(r=>`<tr class="${r.done?"done":""}"><td class="c"><input type="checkbox" data-mc="${r.id}" aria-label="בוצע" ${r.done?"checked":""}><td data-me="${r.id}">${esc(r.text)}${r.due&&!r.done?`<br><span class="${r.due<today()?"late":""}">${fmt(r.due)}</span>`:""}<td class="c"><button data-ms="${r.id}" ${shot===r.id?"disabled":""}>${shot===r.id?"שומר":"צילום"}</button>${r.files.length?"<br>"+plural(r.files.length,"קובץ אחד","קבצים"):""}</tr>`).join("")).join("")}</tbody></table></div>`:"אין ריג'קטים פתוחים";
+ }
+ const g=$("#mob .grid");if(g)g.scrollTop=at;
+}
+const byRej=id=>{for(const d of db.items){const r=d.rej.find(r=>r.id===id);if(r)return{d,r}}};
+function mobTap(t){
+ const v=t.closest("[data-v]"),c=t.closest("[data-mc]"),s=t.closest("[data-ms]"),e=t.closest("[data-me]"),g=t.closest("[data-g]");
+ if(v){mv=v.dataset.v;draw()}
+ else if(c){const x=byRej(c.dataset.mc);if(x)x.r.done=c.checked?today():"";store();draw()}
+ else if(s){camFor=s.dataset.ms;$("#cam").click()}
+ else if(e){const x=byRej(e.dataset.me);cur=x.d.id;curP=x.d.pid;curR=x.r.id;editR(x.r)}
+ else if(g){const d=db.items.find(x=>x.id===g.dataset.g);cur=d.id;curP=d.pid;curR=null;tab="d";mv="all";draw()}
+ else return false;
+ return true;
+}
 function draw(){
+ drawMob();
  $("#top").innerHTML='<table><thead><tr><th>פרויקט / חשבון<th>שלב<th>יעד<th>ריג\'קטים פתוחים<th class="hide">סכום מצטבר<th class="hide">תוספת<th class="hide">שולם</tr></thead><tbody>'+
  db.projects.map(p=>{const l=bills(p).reverse(),o=l.reduce((a,x)=>a+openR(x.d).length,0);
   return`<tr tabindex="0" data-p="${p.id}" class="proj ${!cur&&p.id===curP?"sel":""}"><td>${esc(p.name||"ללא שם")}${p.city?", "+esc(p.city):""}<td><td><td>${o}<td class="hide"><td class="hide"><td class="hide"></tr>`+
@@ -156,6 +184,14 @@ $("#pick").onchange=async e=>{
  }
  busyUp--;
 };
+let camFor=null;
+$("#cam").onchange=async e=>{
+ const f=e.target.files[0],id=camFor;e.target.value="";if(!f||!id)return;
+ if(f.size>10e6*3){tell("קובץ מעל 10MB: "+f.name);return}
+ shot=id;busyUp++;draw();
+ try{const data=await shrink(f),i=uid(),meta=await S.upload(i,"צילום "+fmt(today())+".jpg",data),x=byRej(id);if(x){files[i]=meta;x.r.files.push(i);store()}}catch(x){tell("קובץ לא נשמר")}
+ shot=null;busyUp--;draw();
+};
 $("#pickB").onchange=async e=>{
  const f=e.target.files[0];e.target.value="";if(!f)return;let b;
  try{b=JSON.parse(await f.text());if(b.docs){const r=S.open(b.docs);b={db:{v:3,...r.db},files:r.files}}if(b.db?.v!==3||!Array.isArray(b.db.items)||!Array.isArray(b.db.projects)||!b.files||b.db.items.some(d=>!b.db.projects.some(p=>p.id===d.pid)))throw 0}catch(x){tell("קובץ גיבוי שגוי");return}
@@ -168,7 +204,7 @@ window.addEventListener("beforeunload",e=>{if(busyUp||saved!=="ok")e.preventDefa
 const dropFiles=l=>{l.forEach(i=>delete files[i]);S.drop(l)};
 function wipe(l){dropFiles(l.flatMap(d=>[...d.files,...d.rej.flatMap(r=>r.files)]));db.items=db.items.filter(d=>!l.includes(d))}
 const act={
- home(){location.href="admin.html"},login(){S.login()},
+ home(){DeliveriesSplash.go("admin.html","out")},field(){DeliveriesSplash.go("index.html?t="+encodeURIComponent(S.fieldKey),"out")},login(){S.login()},
  x(b){b.closest("dialog").close()},
  yes(){const f=yes;yes=null;dlg2.close();f&&f()},
  newP(){const p={id:uid(),name:"",city:"",client:"",contr:"",note:"",files:[],del:"",rel:"",days:"",basis:""};db.projects.push(p);curP=p.id;cur=null;tab="p";store();draw();$("#d_name").focus()},
@@ -201,6 +237,7 @@ dlg2.addEventListener("close",()=>{viewing=null});
 dlg.addEventListener("close",()=>{dropFiles(fresh);fresh=[];draft=null});
 document.addEventListener("click",e=>{
  const t=e.target,c=t.closest("[data-c]");
+ if(mobTap(t))return;
  if(c){const r=D().rej.find(r=>r.id===c.dataset.c);r.done=c.checked?today():"";curR=r.id;store();draw();return}
  const a=t.closest("[data-a]");if(a){act[a.dataset.a](a);return}
  const f=t.closest("[data-f]");if(f){view(f.dataset.f);return}
@@ -213,13 +250,12 @@ function pickRow(t){const r=t.closest("tr[data-p],tr[data-d],tr[data-r],tr[data-
  else if(s.d){if(s.d!==cur){cur=s.d;curR=null}curP=D().pid;draw();$(`[data-d="${s.d}"]`).focus()}
  else if(s.r){curR=s.r;if(again)act.editR();else{draw();$(`[data-r="${s.r}"]`).focus()}}
  else{selRem=+s.m;showRem();$(`[data-m="${s.m}"]`).focus()}}
-document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches("tr[tabindex]")){e.preventDefault();pickRow(e.target)}});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches("tr[tabindex]")){e.preventDefault();mobTap(e.target)||pickRow(e.target)}});
 document.addEventListener("input",e=>{const k=e.target.dataset.rk;if(k&&draft)draft[k]=e.target.value});
 document.addEventListener("change",e=>{const k=e.target.dataset.k;if(!k)return;own()[k]=e.target.type==="checkbox"?e.target.checked:e.target.value;if(k==="pid")curP=e.target.value;store();const id=e.target.id,s=$("#page .form")?.scrollTop;const nx=document.activeElement?.id;draw();if($("#page .form"))$("#page .form").scrollTop=s;const f=document.getElementById(nx||id);f&&f.focus()});
 /* כניסה: אותה כניסה של מסך הניהול */
-S.start().then(r=>{
- $("#wait").hidden=true;
- if(r!=="ok"){$("#gate").hidden=false;$("#gateText").textContent=r==="login"?"":r==="denied"?"אין הרשאה":"אין חיבור";$("#gate [data-a=login]").hidden=r!=="login";return}
- $("#app").hidden=false;first();draw();if(reminders().length)showRem();
+S.start().then(async r=>{
+ if(r!=="ok"){$("#gate").hidden=false;DeliveriesSplash.done();$("#gateText").textContent=r==="login"?"":r==="denied"?"אין הרשאה":"אין חיבור";$("#gate [data-a=login]").hidden=r!=="login";return}
+ $("#app").hidden=false;$("#toField").hidden=!S.fieldKey;first();draw();await DeliveriesSplash.done();if(!phone.matches&&reminders().length)showRem();
 });
 })();
