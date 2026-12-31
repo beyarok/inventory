@@ -169,7 +169,7 @@
   function listen() {
     const T = F();
     return new Promise((ok, no) => {
-      T.onSnapshot(T.query(T.collection(E.st.db, COL), T.where('live', '==', true)), snap => {
+      T.onSnapshot(T.query(T.collection(E.st.db, COL), T.where('live', '==', true)), { includeMetadataChanges: true }, snap => {   // בלי זה, רשימה ריקה מהזיכרון לא מקבלת אישור מהשרת והכניסה נתקעת
         const next = {};
         snap.forEach(d => {
           const x = d.data();
