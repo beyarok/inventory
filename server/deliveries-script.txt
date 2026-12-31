@@ -1,0 +1,166 @@
+// ==================== Deliveries.gs ====================
+// מסירות: התראה יומית לטלפון וגיבוי יומי. קובץ נפרד בסקריפט של גוגל, ליד הקוד הקיים.
+// משתמש בפונקציות הקיימות: fbActive_, fbProject_, fsGet_, fsList_, fsValue_, fsDelete_, fcmSend_, requireOwner_, CONFIG.
+// התקנה: מריצים פעם אחת את installDeliveries. ביטול: removeDeliveries. לא צריך פריסה חדשה.
+
+const DLV_FOLDER = 'גיבויי מסירות';
+
+function installDeliveries() {
+  requireOwner_();
+  if (!fbActive_()) throw new Error('הסקריפט עוד לא חובר לגרסה החדשה');
+  removeDeliveries();
+  ScriptApp.newTrigger('deliveriesTick').timeBased().everyMinutes(15).create();
+  ScriptApp.newTrigger('deliveriesBackup').timeBased().everyDays(1).atHour(2).inTimezone(CONFIG.TIMEZONE).create();
+  const r = deliveriesBackup();
+  Logger.log('מותקן. גיבוי ראשון: ' + r.name + ', קבצים: ' + r.files);
+}
+
+function removeDeliveries() {
+  ScriptApp.getProjectTriggers().forEach(t => {
+    if (['deliveriesTick', 'deliveriesBackup'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+  });
+}
+
+// הפרויקטים הפעילים: id -> { p, i, f }, ו-_snooze -> { s }
+function dlvDocs_() {
+  const proj = fbProject_();
+  const res = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + proj + '/databases/(default)/documents:runQuery', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    payload: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'deliveries' }],
+      where: { fieldFilter: { field: { fieldPath: 'live' }, op: 'EQUAL', value: { booleanValue: true } } } } }),
+  });
+  if (res.getResponseCode() !== 200) throw new Error('Firebase ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 300));
+  const out = {};
+  JSON.parse(res.getContentText()).forEach(x => {
+    if (x.document) out[x.document.name.split('/').pop()] = JSON.parse(x.document.fields.data.stringValue);
+  });
+  return out;
+}
+
+// ---------- התראה ----------
+function deliveriesTick() {
+  if (!fbActive_()) return;
+  const now = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+  const today = now.slice(0, 10);
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('DLV_DAY') === today) return;
+  const dow = new Date(today + 'T12:00:00Z').getUTCDay();
+  if (dow > 4) return; // א'–ה'
+  const set = fsGet_('deliveries/_settings');
+  if (!set || !set.owner || now.slice(11) < (set.at || '08:00')) return;
+  if (!set.off) {
+    const msg = dlvMessage_(dlvDocs_(), today, props.getProperty('DLV_UNTIL') || '');
+    if (msg) {
+      fsList_('push').filter(d => d.fields.personId === set.owner).forEach(d => {
+        const url = dlvUrl_(d.fields.url);
+        if (fcmSend_(d.id, { title: msg.title, body: msg.body, tag: 'deliveries', url }) === 'gone') fsDelete_('push/' + d.id);
+      });
+    }
+  }
+  props.setProperties({ DLV_DAY: today, DLV_UNTIL: dlvUntil_(today) });
+}
+
+// לחיצה על ההתראה פותחת את מסך המסירות: מטלפון עם הקישור האישי, וממחשב בכניסה הרגילה
+function dlvUrl_(url) {
+  const m = String(url || '').match(/^([^?]*\/)[^\/?]*(?:\?(.*))?$/);
+  if (!m) return '';
+  const key = (('&' + (m[2] || '')).match(/&t=([^&]+)/) || [])[1];
+  return m[1] + 'deliveries.html' + (key ? '?f=1&k=' + key : '');
+}
+
+const dlvPlus_ = (s, n) => new Date(Date.parse(s + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const dlvDiff_ = (a, b) => Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5);
+// ביום חמישי מודיעים גם על מה שהיה יוצא בשישי ובשבת
+const dlvUntil_ = today => dlvPlus_(today, new Date(today + 'T12:00:00Z').getUTCDay() === 4 ? 2 : 0);
+
+// אותו חישוב כמו במסך (deliveries.js). נבדק מולו ב-tests/deliveries.test.js
+const dlvEff_ = (d, p, k) => (d[k] !== '' ? d[k] : p[k]);
+function dlvHas_(d, p) {
+  if (d.del) return d.del === 'yes';
+  if (p.del) return p.del === 'all' || (p.del === 'final' && d.type === 'final');
+  return !!(d.pre || d.ini || d.iniDone || d.fin || d.finDone || Object.keys(d.rej).length);
+}
+function dlvDue_(d, p) {
+  if (d.due) return d.due;
+  const n = dlvEff_(d, p, 'days'), b = dlvEff_(d, p, 'basis'), has = dlvHas_(d, p);
+  const from = { sub: d.date, appr: d.appr, ini: has && d.iniDone, fin: has && d.finDone }[dlvEff_(d, p, 'rel')];
+  if (!from || n === '' || !b) return '';
+  if (b === 'day') return dlvPlus_(from, +n);
+  return dlvPlus_(new Date(Date.UTC(+from.slice(0, 4), +from.slice(5, 7), 0, 12)).toISOString().slice(0, 10), +n);
+}
+
+// כל היעדים הפתוחים: { bill, what, when, days: כמה ימים לפני להודיע }
+function dlvTargets_(docs, today) {
+  const out = [];
+  const snooze = (docs._snooze || {}).s || {};
+  const steps = n => [30, 14, 7, 1, 0].filter(x => x < n).concat(Number(n) || 0);
+  Object.keys(docs).filter(id => id !== '_snooze').forEach(pid => {
+    const p = docs[pid].p, items = docs[pid].i;
+    Object.keys(items).forEach(id => {
+      const d = items[id], has = dlvHas_(d, p), pend = has && !d.finDone;
+      const bill = (p.name || 'ללא שם') + ' / חשבון ' + (d.no || 'ללא מספר');
+      const add = (key, when, what, days) => { if (when && !(snooze[id + '|' + key + '|' + when] > today)) out.push({ bill, what, when, days }); };
+      const rej = Object.keys(d.rej).map(r => Object.assign({ id: r }, d.rej[r])).filter(r => !r.done);
+      if (pend && !d.iniDone) add('ini', d.ini, 'מסירה ראשונית', steps(d.remIni));
+      if (pend && d.iniDone) add('fin', d.fin, 'מסירה סופית' + (rej.length ? ' (' + (rej.length === 1 ? 'ריג\'קט אחד פתוח' : rej.length + ' ריג\'קטים פתוחים') + ')' : ''), steps(d.remFin));
+      const by = {};
+      rej.filter(r => r.due && !(snooze[id + '|r' + r.id + '|' + r.due] > today)).forEach(r => { (by[r.due] = by[r.due] || []).push(r); });
+      Object.keys(by).forEach(w => add('', w, by[w].length === 1 ? 'ריג\'קט: ' + by[w][0].text : by[w].length + ' ריג\'קטים', [3, 0]));
+      if (!d.paid) add('b', dlvDue_(d, p), 'תשלום', [0]);
+    });
+  });
+  return out;
+}
+
+// הודעה אחת על כל מה שהגיע זמנו מאז ההודעה הקודמת. until = עד איזה יום כבר הודענו
+function dlvMessage_(docs, today, until) {
+  const from = until || dlvPlus_(today, -1), to = dlvUntil_(today);
+  const inWin = day => day > from && day <= to;
+  const list = dlvTargets_(docs, today).filter(x => {
+    if (x.days.some(k => inWin(dlvPlus_(x.when, -k)))) return true;
+    for (let day = dlvPlus_(from, 1); day <= to; day = dlvPlus_(day, 1)) {
+      const late = dlvDiff_(day, x.when);
+      if (late > 0 && (late - 1) % 7 === 0) return true;
+    }
+    return !until && x.when < today; // הודעה ראשונה: כל מה שכבר באיחור
+  }).sort((a, b) => (a.when < b.when ? -1 : a.when > b.when ? 1 : 0));
+  if (!list.length) return null;
+  const when = w => {
+    const n = dlvDiff_(w, today);
+    return n < -1 ? 'איחור ' + -n + ' ימים' : n === -1 ? 'איחור יום' : n === 0 ? 'היום' : n === 1 ? 'מחר' : 'בעוד ' + n + ' ימים';
+  };
+  const lines = list.slice(0, 6).map(x => when(x.when) + ': ' + x.what + ', ' + x.bill);
+  if (list.length > 6) lines.push('ועוד ' + (list.length - 6));
+  return { title: 'מסירות', body: lines.join('\n') };
+}
+
+// ---------- גיבוי ----------
+// כל לילה: קובץ JSON שאפשר לטעון במסך ("טעינת גיבוי"), וכל קובץ מצורף פעם אחת. כולל גם את הספירות (Counts).
+function deliveriesBackup() {
+  const start = Date.now();
+  const it = DriveApp.getFoldersByName(DLV_FOLDER);
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(DLV_FOLDER);
+  const docs = dlvDocs_();
+  const meta = fsGet_('c/_meta') || { chunks: {} };
+  const counts = Object.keys(meta.chunks).filter(id => id.indexOf('Counts~') === 0).map(id => fsGet_('c/' + id));
+  const name = 'גיבוי מסירות ' + Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd') + '.json';
+  const body = JSON.stringify({ exportedAt: new Date().toISOString(), docs, counts });
+  const old = folder.getFilesByName(name);
+  if (old.hasNext()) old.next().setContent(body); else folder.createFile(name, body, 'application/json');
+  let files = 0;
+  Object.keys(docs).forEach(pid => {
+    const f = docs[pid].f || {};
+    Object.keys(f).forEach(id => {
+      if (Date.now() - start > 240000) return; // ההמשך בלילה הבא
+      const fileName = id + ' ' + f[id].name;
+      if (folder.getFilesByName(fileName).hasNext()) return;
+      let data = '';
+      for (let i = 0; i < f[id].n; i++) data += (fsGet_('deliveries/f_' + id + '_' + i) || {}).data || '';
+      if (data.length !== f[id].len) return console.error('deliveries file', id);
+      folder.createFile(Utilities.newBlob(Utilities.base64Decode(data.slice(data.indexOf(',') + 1)), f[id].type, fileName));
+      files++;
+    });
+  });
+  return { name, files };
+}
