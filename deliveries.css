@@ -10,6 +10,8 @@ button:active{border-color:#404040 #fff #fff #404040}
 button:disabled{color:#808080;text-shadow:1px 1px #fff;cursor:default}
 button:focus-visible,tr:focus-visible{outline:1px dotted #000;outline-offset:-5px}
 .bar button{padding:0 7px;min-height:22px;font-weight:bold}
+#app>.bar{justify-content:flex-start;gap:12px}
+#back{min-height:30px;padding:0 18px}
 .in{border:2px solid;border-color:#808080 #fff #fff #808080;background:#fff}
 .grid{overflow:auto}
 table{border-collapse:collapse;width:100%}
