@@ -1847,5 +1847,5 @@
 
   // מה שלשונית הצי (fleet-field.js) משתמשת בו – אותו מראה, אותו ניווט, אותה תקשורת
   window.FieldApp = { start, S, VIEWS, H, go, back, goHome, cur, render, softRender, toast, api, store, esc, fmt, uuid, ICON, top, setTab,
-    applyBoot, rebuildLocal, refresh, banners, photosHtml, queueDoc };
+    applyBoot, rebuildLocal, refresh, banners, photosHtml, queueDoc, confirmBox };
 })();
