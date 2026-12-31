@@ -1,9 +1,9 @@
 // גרסת Firebase: שומר את קבצי הדף בטלפון (כולל ספריית Firebase), כדי שייפתח מיד – גם בלי קליטה.
 // בכל עדכון של הדף מעלים את מספר הגרסה.
-const VERSION = 'field2-34';
+const VERSION = 'field2-35';
 const FB = 'https://www.gstatic.com/firebasejs/12.4.0/';
 const JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
-const FILES = ['./', 'index.html', 'config.js', 'core.js', 'counts.js', 'engine.js', 'manifest.webmanifest',
+const FILES = ['./', 'index.html', 'config.js', 'core.js', 'counts.js', 'purchase.js', 'engine.js', 'manifest.webmanifest',
   '../field.css', '../stock-field.css', '../field.js', '../stock-field.js', '../fleet-field.js', '../texts.js', '../icons/icon.svg',
   FB + 'firebase-app.js', FB + 'firebase-auth.js', FB + 'firebase-firestore.js'];
 

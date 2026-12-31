@@ -25,6 +25,8 @@ window.T = {
     recent: 'אחרונים שלי',
     bkFrom: 'מאיפה?',
     bkTo: 'לאן?',
+    bkToSite: 'לשטח',
+    site: 'שטח',
     useBtn: 'שימוש',
     bkCountWhere: 'איפה סופרים?',
     bkUseEmpty: 'אין עליך חומר לרשום עליו שימוש',

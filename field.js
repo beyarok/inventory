@@ -21,6 +21,7 @@
     return: svg('<path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
     transfer: svg('<path d="M4 8h14"/><path d="M14 4l4 4-4 4"/><path d="M20 16H6"/><path d="M10 12l-4 4 4 4"/>'),
     receive: svg('<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>'),
+    purchase: svg('<path d="M6 8h12l1 12H5z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/>'),
     broken: svg('<path d="M15 6a4 4 0 0 0 4.6 4.6L11 19.2a2.1 2.1 0 0 1-3-3L16.6 7.6A4 4 0 0 0 15 6z"/><path d="M4 4l4 4"/>'),
     more: svg('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
     search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
@@ -131,6 +132,7 @@
   function holderName(h) {
     if (!h) return '';
     if (h === me()) return TX.me;
+    if (h === 'X') return TX.site;
     const [k, id] = h.split(':');
     if (k === 'L') return (S.ix.locs[id] || {}).name || '';
     if (k === 'P') return (S.ix.people[id] || {}).name || '';
@@ -229,7 +231,7 @@
       '<div class="s">' + esc(pulls || tools ? fmt(TX.myCardLine, { pulls, tools }) : TX.myCardEmpty) + '</div></span>' + ICON.chevron + '</button>' +
       (S.bk && S.bk.items.length ? '<div class="banner warn"><span class="grow">' + esc(fmt(TX.bkPending, { action: TX.actions[S.bk.action], n: S.bk.items.length })) + '</span>' +
         '<button data-a="bkContinue">' + esc(TX.bkContinue) + '</button><button data-a="bkDiscard">' + esc(TX.bkDiscard) + '</button></div>' : '') +
-      '<div class="grid two">' + ['take', 'transfer', 'return', 'broken', 'receive', 'more'].map(act).join('') + '</div>' +
+      '<div class="grid two">' + ['take', 'transfer', 'return', 'purchase', 'receive', 'more'].map(act).join('') + '</div>' +
       (recents.length ? '<div class="label">' + esc(TX.recent) + '</div><div class="list">' +
         recents.map(id => itemRow(id, { a: 'card' })).join('') + '</div>' : '') +
       '<button class="search" data-a="search">' + ICON.search + '<span class="hint" style="font-size:16px">' + esc(TX.search) + '</span></button>' +
@@ -329,7 +331,7 @@
   };
 
   // "עוד": פעולות נדירות
-  const MORE = ['found', 'repairOut', 'repairIn', 'count', 'returnSupplier', 'purchase'];
+  const MORE = ['found', 'repairOut', 'repairIn', 'count', 'returnSupplier', 'broken'];
   VIEWS.more = v => top(TX.actions.more, true) + '<main class="body"><div class="list">' +
     MORE.map(a => '<button class="row" data-a="action" data-action="' + a + '"' + (v.itemId ? ' data-id="' + v.itemId + '"' : '') +
       '><span class="grow"><div class="name">' + esc(TX.actions[a]) + '</div></span>' + ICON.chevron + '</button>').join('') +
@@ -435,7 +437,7 @@
 
   function autoProject(v) {
     const s = spec(v);
-    if (!s.project || v.projectId === '_other') return;
+    if ((!s.project && v.from !== 'X') || v.projectId === '_other') return;
     let chips = projectChips(v.from);
     if (v.action === 'return' && !v.projectId) {
       const p = myPulls().filter(x => x.itemId === v.itemId);
@@ -559,8 +561,10 @@
     purchase: { start: 'to', opts: 'wh', unknown: true, supplier: 'other' },
   };
   const BK_ACTIONS = Object.keys(BK);
-  const MAIN_ACTIONS = ['take', 'transfer', 'return', 'broken'];
-  const bkCfg = () => BK[S.bk.action] || {};
+  const MAIN_ACTIONS = ['take', 'transfer', 'return', 'purchase'];
+  // קנייה בחנות: למחסן, או ישר לפרויקט ("X") – אז שואלים פרויקט לכל מוצר, ובמחסן לא משתנה כלום
+  const bkToSite = () => S.bk.action === 'purchase' && S.bk.from === 'X';
+  const bkCfg = () => (bkToSite() ? Object.assign({}, BK.purchase, { per: 'project' }) : BK[S.bk.action] || {});
   const bkKey = (itemId, projectId, unknownText) => (itemId || 'u:' + norm(unknownText)) + '|' + (projectId || '');
   function bkSave() { store.set('basket', S.bk && S.bk.items.length ? S.bk : null); }
   const bkEntry = (itemId, projectId, unknownText) => S.bk && S.bk.items.find(e => e.k === bkKey(itemId, projectId, unknownText));
@@ -570,6 +574,7 @@
     // בספירה לא מראים כמה רשום – סופרים מה שיש באמת
     const out = locChips(STOCK_TYPES, c.counted ? null : itemId);
     if (c.opts === 'whme') out.push(chip(me(), TX.me, itemId ? qtyAt(itemId, me()) : undefined));
+    if (action === 'purchase') out.push(chip('X', TX.bkToSite));
     return out;
   }
   const bkQuestion = action => ({ from: TX.bkFrom, to: TX.bkTo, at: TX.bkCountWhere }[BK[action].start]);
@@ -600,8 +605,8 @@
     const showHave = v.itemId && !BK[S.bk.action].counted;
     return top(TX.actions[S.bk.action], true) + '<main class="body"><div class="qlabel">' + esc(bkQuestion(S.bk.action)) + '</div><div class="places">' +
       bkFromOptions(S.bk.action, v.itemId).map(c => '<button class="place' + (c.h === last ? ' last' : '') + '" data-a="bkFrom" data-h="' + esc(c.h) + '">' +
-        (c.h === me() ? ICON.user : ICON.home) + '<span class="grow">' + esc(c.label) +
-        (c.h === me() ? '<span class="sub">' + esc(TX.bkMeSub) + '</span>' : showHave ? '<span class="sub">' + esc(fmt(TX.bkHave, { n: qtyLabel(c.n || 0, v.itemId) })) + '</span>' : '') + '</span>' +
+        (c.h === me() ? ICON.user : c.h === 'X' ? ICON.take : ICON.home) + '<span class="grow">' + esc(c.label) +
+        (c.h === me() ? '<span class="sub">' + esc(TX.bkMeSub) + '</span>' : showHave && c.h !== 'X' ? '<span class="sub">' + esc(fmt(TX.bkHave, { n: qtyLabel(c.n || 0, v.itemId) })) + '</span>' : '') + '</span>' +
         (c.h === last ? '<span class="tag">' + esc(TX.bkLast) + '</span>' : '') + '</button>').join('') +
       '</div></main>';
   };
@@ -700,6 +705,8 @@
   const UNIT_PLURAL = { 'חבילה': 'חבילות', 'שקית': 'שקיות', 'קרטון': 'קרטונים', 'גליל': 'גלילים', 'זוג': 'זוגות', 'מטר': 'מטרים', 'ליטר': 'ליטרים', 'קילו': 'קילו' };
   const bkToChips = v => locChips(STOCK_TYPES).filter(c => c.h !== v.from);
   const bkIsTool = v => !!v.itemId && kindOf(v.itemId) === 'tool';
+  // כלי לא "יוצא" לפרויקט – הוא נרשם על העובד
+  const bkToolToMe = v => bkIsTool(v) && (v.action === 'take' || bkToSite());
   VIEWS.bitem = v => {
     bkInit(v);
     const id = v.itemId;
@@ -720,7 +727,7 @@
       '<div class="field"><div class="qlabel">' + esc(qLabel) + '</div>' + stepper(v, id ? unitName(id) : '') +
       (max !== null ? '<div class="hint" style="text-align:center">' + esc(fmt(v.projectId && v.action === 'return' ? TX.youPulled : TX.youHave, { n: qtyLabel(max, id) })) + '</div>' : '') + '</div>';
     if (c.per === 'project') {
-      if (v.action === 'take' && bkIsTool(v)) h += '<div class="hint" style="font-size:15px">' + esc(TX.bkToolMe) + '</div>';
+      if (bkToolToMe(v)) h += '<div class="hint" style="font-size:15px">' + esc(TX.bkToolMe) + '</div>';
       else {
         const chips = projectChips(v.from);
         const cont = S.ix.locs[v.from.slice(2)];
@@ -973,7 +980,7 @@
       Object.keys(byProject).forEach(pid => {
         h += '<div class="group">' + esc(pullProject(byProject[pid][0])) + '</div><div class="list">' +
           byProject[pid].map(p => '<div class="row"><span class="grow"><div class="name">' + esc(displayName(p.itemId)) + '</div>' +
-            '<div class="sub">' + esc(fmt(TX.pullLine, { date: relDate(p.lastAt), from: holderName(p.lastFrom) })) + '</div></span>' +
+            '<div class="sub">' + esc(p.lastFrom ? fmt(TX.pullLine, { date: relDate(p.lastAt), from: holderName(p.lastFrom) }) : relDate(p.lastAt) + ' · ' + TX.actions.purchase) + '</div></span>' +
             '<span class="qty">' + esc(qtyLabel(p.qty, p.itemId)) + '</span>' +
             '<button class="mini" data-a="returnSurplus" data-id="' + p.itemId + '" data-project="' + pid + '">' + esc(TX.returnSurplus) + '</button></div>').join('') +
           '</div>';
@@ -1188,8 +1195,8 @@
     if (c.counted ? !(typed >= 0) : !(typed > 0)) return fail(TX.qtyMissing);
     const per = v.unitMode === 'buy' ? buyPer(v.itemId) : 1;
     const qty = typed * per;
-    const tool = bkIsTool(v);
-    if (c.per === 'project' && !(v.action === 'take' && tool)) {
+    const toolToMe = bkToolToMe(v);
+    if (c.per === 'project' && !toolToMe) {
       if (!v.projectId) return fail(fmt(TX.missing, { field: TX.project }));
       if (v.projectId === '_other' && !String(v.projectNote || '').trim()) return fail(fmt(TX.missing, { field: TX.otherProjectQ }));
     }
@@ -1206,7 +1213,7 @@
     const e = {
       k, itemId: v.itemId || '', unknownText: v.itemId ? '' : v.unknownText, typed, unitMode: v.unitMode, qty, label, to: v.to || '',
       held: !!v.held || (v.action === 'return' && !v.projectId),
-      projectId: c.per === 'project' && !(v.action === 'take' && tool) ? v.projectId || '' : v.action === 'return' ? v.projectId || '' : '',
+      projectId: c.per === 'project' && !toolToMe ? v.projectId || '' : v.action === 'return' ? v.projectId || '' : '',
       projectNote: v.projectId === '_other' ? String(v.projectNote || '').trim() : '', what: v.what,
     };
     const old = bkEntry(v.itemId, v.action === 'return' ? v.projectId : '', v.unknownText);
@@ -1275,7 +1282,9 @@
       } else if (a === 'returnSupplier') {
         Object.assign(m, { type: 'return_supplier', to: '', supplierId });
       } else if (a === 'purchase') {
-        Object.assign(m, { type: 'purchase', from: '', to: bk.from, supplierId });
+        const site = bk.from === 'X';
+        if (site && e.itemId && kindOf(e.itemId) === 'tool') Object.assign(m, { type: 'purchase', from: '', to: me(), supplierId });
+        else Object.assign(m, { type: 'purchase', from: '', to: bk.from, supplierId }, site ? { projectId: e.projectId, projectNote: e.projectNote } : {});
       }
       return m;
     });
@@ -1556,12 +1565,13 @@
         t.qty += m.to === me() ? m.qty : -m.qty;
         p.tools = p.tools.filter(x => x.qty > 0);
       }
-      if ((m.type === 'pull' || m.type === 'return_surplus') && m.from !== me() && m.projectId !== '_other') {
+      const out = m.type === 'pull' || (m.type === 'purchase' && m.to === 'X');
+      if ((out || m.type === 'return_surplus') && m.from !== me() && m.projectId !== '_other') {
         let g = p.pulls.find(x => x.itemId === m.itemId && x.projectId === m.projectId);
-        if (!g && m.type === 'pull') { g = { itemId: m.itemId, projectId: m.projectId, qty: 0, lastAt: m.clientAt, lastFrom: m.from }; p.pulls.unshift(g); }
+        if (!g && out) { g = { itemId: m.itemId, projectId: m.projectId, qty: 0, lastAt: m.clientAt, lastFrom: m.from }; p.pulls.unshift(g); }
         if (g) {
-          g.qty += m.type === 'pull' ? m.qty : -m.qty;
-          if (m.type === 'pull') { g.lastAt = m.clientAt; g.lastFrom = m.from; }
+          g.qty += out ? m.qty : -m.qty;
+          if (out) { g.lastAt = m.clientAt; g.lastFrom = m.from; }
         }
         p.pulls = p.pulls.filter(x => x.qty > 0);
       }
