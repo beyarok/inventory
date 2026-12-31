@@ -22,19 +22,17 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/devices/$(request.auth.uid))
         && get(/databases/$(database)/documents/tokens/$(device().token)).data.active == true;
     }
-    // הקמה ראשונה: כל עוד אין נתונים בכלל, מי שנכנס עם חשבון גוגל יכול להקים
-    function firstSetup() { return hasEmail() && !exists(/databases/$(database)/documents/c/_meta); }
 
     match /c/{id} {
       allow get: if id == '_meta' && signedIn() && resource == null;
       allow read: if isAdmin() || (isField() && resource.data.pub == true);
-      allow write: if isAdmin() || firstSetup()
-        || (isField() && (id == '_meta' || id.matches('(Movements|UnknownItems|Orders|Docs)~[0-9]+')));
+      allow write: if isAdmin();
+      allow create, update: if (isField() && (id == '_meta' || id.matches('(Movements|UnknownItems|Orders|Docs|Readings|FleetEvents|Maint|EventNotes|Counts)~[0-9]+')));
     }
     match /tokens/{t} {
       allow get: if signedIn();
       allow list: if isAdmin();
-      allow write: if isAdmin() || firstSetup();
+      allow write: if isAdmin();
     }
     function tokenOf(t) { return get(/databases/$(database)/documents/tokens/$(t)).data; }
     match /devices/{id} {
@@ -42,10 +40,28 @@ service cloud.firestore {
       allow create, update: if signedIn() && tokenOf(request.resource.data.token).active == true
         && (id == request.auth.uid || (id == request.auth.uid + '_a' && tokenOf(request.resource.data.token).admin == true));
     }
+    match /push/{t} {
+      allow create, update: if (isField() || isAdmin()) && request.resource.data.personId is string;
+      allow read, delete: if isAdmin();
+    }
+    match /deliveries/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /diary/{id} {
+      function me() { return tokenOf(device().token).personId; }
+      function counter() { return id.matches('n_.+'); }
+      allow read, write: if isAdmin();
+      allow get: if isField() && (resource == null || counter() || resource.data.by == me());
+      allow list: if isField() && resource.data.by == me();
+      allow create: if isField() && !counter() && request.resource.data.by == me();
+      allow update: if isField() && !counter() && resource.data.by == me() && request.resource.data.by == me();
+      allow create, update: if isField() && counter() && request.resource.data.keys().hasOnly(['n'])
+        && request.resource.data.n == (resource == null ? 1 : resource.data.n + 1);
+    }
     match /admins/{e} {
       allow get: if hasEmail() && (email() == e || isAdmin());
       allow list: if isAdmin();
-      allow write: if isAdmin() || firstSetup();
+      allow write: if isAdmin();
     }
   }
 }
